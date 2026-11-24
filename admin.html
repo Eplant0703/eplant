@@ -51,13 +51,16 @@ input,select{font-family:inherit;font-size:1rem;color:inherit}
 .drop-title{font-weight:700;font-size:1.05rem;margin-bottom:6px}
 .drop-sub{font-size:.86rem;color:var(--ink-2);margin-bottom:16px}
 
-.btn{padding:11px 18px;border-radius:9px;font-weight:700;font-size:.92rem;background:var(--ink);color:#fff;transition:.13s}
+/* 44px 은 손가락으로 짚을 수 있는 가장 작은 크기다. 「고치기」 38px,
+   「빼기」 38px, 「연결하기」 43px, 「파일 고르기」 43px 로 전부 모자랐다 */
+.btn{padding:11px 18px;border-radius:9px;font-weight:700;font-size:.92rem;background:var(--ink);color:#fff;transition:.13s;
+  min-height:44px;display:inline-flex;align-items:center;justify-content:center;text-align:center}
 .btn:hover{background:#000}
 .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
 .btn.ghost:hover{background:var(--paper)}
 .btn.amp{background:var(--amp)}
 .btn.amp:hover{background:var(--amp-deep)}
-.btn.sm{padding:8px 13px;font-size:.84rem}
+.btn.sm{padding:8px 13px;font-size:.84rem;min-height:44px}
 .btn.red{background:#fff;color:var(--stop);border:1px solid #F0C4C1}
 .btn.red:hover{background:#FDEDEC}
 .btn:disabled{background:#C6CCD4;color:#fff;border-color:#C6CCD4;cursor:not-allowed}
@@ -72,7 +75,7 @@ input,select{font-family:inherit;font-size:1rem;color:inherit}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .field label{display:block;font-size:.78rem;font-weight:700;color:var(--ink-2);margin-bottom:6px}
 .field select,.field input{width:100%;padding:10px 12px;border:1px solid var(--line);
-  border-radius:8px;background:#fff;font-weight:600}
+  border-radius:8px;background:#fff;font-weight:600;min-height:44px}
 .hint{font-size:.78rem;color:var(--ink-3);font-weight:600;margin-top:5px;line-height:1.5}
 
 table{width:100%;border-collapse:collapse;font-size:.86rem}
@@ -149,7 +152,7 @@ tr.picked td{background:var(--amp-soft)}
 .sw-row.on .sw-txt{color:#0A6B4A}
 .sw-sub{font-size:.8rem;color:var(--ink-2);font-weight:600;flex:1;min-width:190px;line-height:1.5}
 .sw-btn{padding:10px 18px;border-radius:9px;font-weight:800;font-size:.88rem;
-  background:var(--ink);color:#fff}
+  background:var(--ink);color:#fff;min-height:44px}
 .sw-btn.off{background:var(--stop)}
 .stu-add{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;
   align-items:end;margin-bottom:14px}
@@ -184,7 +187,9 @@ tr.picked td{background:var(--amp-soft)}
 .guide code{background:rgba(255,255,255,.1);padding:2px 7px;border-radius:5px;
   font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;color:#FFCE9A}
 .guide a{color:#FFCE9A;font-weight:700}
-details summary{cursor:pointer;font-weight:700;font-size:.92rem;padding:6px 0}
+/* 「열쇠 발급 방법」 줄이 34px 이라 손으로 짚기 어려웠다. display 는 건드리지
+   않는다 — list-item 이 아니면 펼침 삼각형이 사라진다. 위아래 여백으로 올린다 */
+details summary{cursor:pointer;font-weight:700;font-size:.92rem;padding:11px 0;min-height:44px}
 @media(max-width:640px){
   .bar-in{flex-direction:column;align-items:stretch;gap:10px}
   .bar-btn{width:100%}
@@ -362,6 +367,10 @@ details summary{cursor:pointer;font-weight:700;font-size:.92rem;padding:6px 0}
         <div style="margin-top:12px"><button class="btn ghost sm" id="stFmtDl">빈 양식 내려받기</button></div>
       </div>
       <div id="m4"></div>
+      <div class="msg warn" id="bakWarn" style="display:none">
+        명단이 바뀌었습니다. <b>[CSV 내려받기]</b>로 받아 두십시오.
+        명단 원본은 이 브라우저에만 있습니다 — 지워지면 되살릴 수 없습니다.
+      </div>
       <div class="boxed" id="stuBox"></div>
     </div>
   </section>
@@ -1365,10 +1374,26 @@ function loadStudents(){
   }).catch(function(){ renderStudents(); });
 }
 
+/* 명단 원본(이름·전화·코드)이 이 브라우저의 localStorage 한 곳에만 있다.
+   저장소에는 해시만 올라가므로, 이것이 지워지면 되살릴 길이 없다 —
+   브라우저 데이터 삭제·시크릿창·기기 교체면 그대로 사라진다.
+   그래서 명단이 바뀌면 CSV 를 받아 두라고 띄우고, 받으면 내린다 */
+function rosterBackupWarn(){
+  var el = $("bakWarn");
+  if(!el || el.__missing) return;
+  el.style.display = "";
+}
+function rosterBackupDone(){
+  var el = $("bakWarn");
+  if(!el || el.__missing) return;
+  el.style.display = "none";
+}
+
 function saveRosterLocal(){
   try {
     localStorage.setItem("ep_roster", JSON.stringify({rows: A.stu.rows}));
   } catch(e){}
+  rosterBackupWarn();
 }
 
 /* ---------- 화면 ---------- */
@@ -1698,6 +1723,7 @@ function exportRoster(){
   }).join("\n");
   download("학생명단_" + new Date().toISOString().slice(0, 10) + ".csv", csv, "text/csv;charset=utf-8");
   msg("m4", "ok", "명단을 내려받았습니다. 이름·번호는 저장소에 올라가지 않으니 이 파일을 꼭 보관해 주십시오.");
+  rosterBackupDone();
 }
 
 function importRoster(file){

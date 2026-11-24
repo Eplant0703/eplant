@@ -376,7 +376,7 @@ body.diag .ver-tag{display:block;width:100%;order:10;margin:2px 0 0;
   /* 흑백 복사에서 이 줄만 44% 회색으로 흐렸다. 표 글자와 같게 맞춘다 */
   .pres-warn,.pres-warn *,.res-warn,.res-warn *{color:#000 !important;border-color:#000 !important}
   /* 화면용 이름 입력칸·점수 칩이 손글씨 줄과 겹쳐 찍혔다 */
-  #stuName,.pres-score,.res-score{display:none !important}
+  #stuName,.pres-score,.res-score,.pres-who{display:none !important}
   /* 이름과 점수를 쳐 넣어도 인쇄에서는 빈 줄로만 나갔다 — 친 값을 찍는다.
      안 쳤으면 손으로 쓰도록 빈 줄을 그대로 남긴다 */
   .print-name,.print-score{display:inline !important;font-weight:800;
@@ -391,8 +391,11 @@ body.diag .ver-tag{display:block;width:100%;order:10;margin:2px 0 0;
 .pres-warn{display:none;margin-top:12px;padding:9px 12px;border:2px solid #000;
   border-radius:9px;font-size:.84rem;font-weight:800;color:var(--stop-ink);text-align:left;line-height:1.5}
 .pres-warn.on{display:block}
-.res-warn{margin:10px 0 0;padding:8px 11px;border:2px solid #000;border-radius:8px;
-  font-size:.8rem;font-weight:800;line-height:1.5}
+/* 점수보다 작게. 다만 흑백 복사에서도 읽히도록 테두리와 굵은 글자는 남긴다 —
+   완화 문구(.mk-note)까지 묻히면 안 되므로 그쪽은 따로 크기를 지킨다 */
+.res-warn{margin:12px 0 0;padding:8px 11px;border:2px solid #000;border-radius:8px;
+  font-size:.78rem;font-weight:700;line-height:1.5}
+.res-warn .mk-note{font-size:.78rem;font-weight:600;color:var(--ink)}
 
 /* 정답/오답 표시 */
 .pr-mark{margin-top:14px;font-size:.95rem;font-weight:800;line-height:1.6}
@@ -419,7 +422,12 @@ body.diag .ver-tag{display:block;width:100%;order:10;margin:2px 0 0;
    올라오므로 위쪽에 붙어 있어야 한다.
    전에 700px 로 잡아 600~699px 구간이 통째로 빠졌다(간격 930px) */
 .pr-bar{max-width:720px;width:100%;margin:0 auto}
-@media(min-width:520px){ .pr-mid{justify-content:center} }
+/* safe 를 덧붙인다 — 태블릿·PC 에서 자판이 올라와 .pr-mid 가 글보다 작아지면
+   plain center 는 윗줄을 위로 잘라 내는데, 이 상자는 overflow:hidden 이라
+   잘린 글자를 볼 길이 없다. safe 는 그럴 때 start 로 떨어져 윗줄을 지킨다.
+   두 줄로 적어 safe 를 모르는 구형 브라우저는 앞줄의 center 를 그대로 쓴다.
+   폰(520px 미만)은 손대지 않는다 — 자판 위에 붙어 있어야 한다 */
+@media(min-width:520px){ .pr-mid{justify-content:center;justify-content:safe center} }
 .pr-in{flex:1;min-width:0;padding:15px 16px;border:2px solid var(--line);border-radius:12px;
   background:#FBFCFD;font-size:1.12rem;font-weight:700;font-family:inherit;
   transition:border-color .12s,background .12s}
@@ -429,9 +437,16 @@ body.diag .ver-tag{display:block;width:100%;order:10;margin:2px 0 0;
 .pr-in.ok::placeholder{color:#0A7A56;opacity:.8}
 :root[data-theme="dark"] .pr-in.ok::placeholder{color:#6FE0B4;opacity:.8}
 .pr-in.no{border-color:var(--stop);background:#FDF1F0}
+/* 「넘기기」는 처음부터 보인다. 전에는 display:none 으로 숨겨 두고 빈칸으로
+   확인을 누른 뒤에야 나타났다 — 모를 때 누를 단추가, 모르는 학생에게는
+   보이지 않았다. 「모르면 아래 [넘기기]」 라고 적어 두고도 그 단추가 없었다 */
 .pr-skip{flex:none;padding:15px 15px;border-radius:12px;background:var(--line-2);
-  color:var(--ink-2);font-weight:800;font-size:.94rem;display:none}
+  color:var(--ink-2);font-weight:800;font-size:.94rem;display:block;min-height:44px}
 .pr-skip.on{display:block}
+/* 맞혀서 저절로 넘어가기를 기다리는 0.7초 동안만 감춘다 —
+   그 사이에는 「확인」이 「다음」으로 바뀌어 있어, 같은 글자의 단추가
+   나란히 둘 뜨는 것을 막는다 */
+.pr-skip.hide{display:none}
 .pr-skip:active{background:#D9DEE5}
 :root[data-theme="dark"] .pr-skip:active{background:#333B45}
 .pr-go{flex:none;padding:15px 20px;border-radius:12px;background:var(--amp);color:#fff;
@@ -594,8 +609,12 @@ body.nobar{padding-bottom:40px}
 .empty-note{padding:26px 18px;text-align:center;color:var(--ink-2);font-size:.9rem;font-weight:600;
   background:#FBFCFD;border:1px dashed var(--line);border-radius:11px;line-height:1.7}
 
+/* 44px 은 손가락으로 짚을 수 있는 가장 작은 크기다. padding 만으로는 43px 이라
+   「틀린 단어만 다시」·「한 번 더」 같은 단추가 한 칸씩 모자랐다.
+   min-height 를 두고 글자를 가운데 놓는다 */
 .btn{padding:11px 18px;border-radius:9px;font-weight:700;font-size:.92rem;background:var(--ink);color:#fff;
-  word-break:keep-all;transition:.13s}
+  word-break:keep-all;transition:.13s;min-height:44px;
+  display:inline-flex;align-items:center;justify-content:center;text-align:center}
 .btn:hover{background:#000}
 .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
 .btn.ghost:hover{background:var(--paper)}
@@ -621,7 +640,7 @@ body.nobar{padding-bottom:40px}
 .picked-note{margin-top:13px;font-size:.87rem;font-weight:700;color:var(--ink-2)}
 .picked-note b{color:var(--amp-ink)}
 .range-quick{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
-.range-quick input{width:74px;padding:9px;border:1px solid var(--line);border-radius:8px;text-align:center;font-weight:700}
+.range-quick input{width:74px;padding:9px;border:1px solid var(--line);border-radius:8px;text-align:center;font-weight:700;min-height:44px}
 /* 칩마다 너비가 달라 열이 들쭉날쭉했다 — 격자로 세로줄을 맞춘다.
    칸 폭은 단어장마다 다르다. 88px 로 못박았더니 이름이 긴 Day 단어장
    26권에서 "Day"/"70" 이 두 줄로 갈라졌다. 이름 길이에 맞춰
@@ -648,7 +667,7 @@ body.nobar{padding-bottom:40px}
 .times{display:flex;gap:20px;flex-wrap:wrap;margin-top:16px;padding-top:16px;border-top:1px solid var(--line-2)}
 .time-f{display:flex;align-items:center;gap:9px}
 .time-f label{font-size:.85rem;font-weight:700;color:var(--ink-2)}
-.time-f input{width:64px;padding:8px;border:1px solid var(--line);border-radius:8px;text-align:center;font-weight:700}
+.time-f input{width:64px;padding:8px;border:1px solid var(--line);border-radius:8px;text-align:center;font-weight:700;min-height:44px}
 
 .count-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .count-row input{width:96px;padding:12px;border:1px solid var(--line);border-radius:9px;
@@ -773,7 +792,14 @@ body.nobar{padding-bottom:40px}
 .score-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;padding-top:18px;border-top:1px solid var(--line-2)}
 .score-box{background:var(--amp-soft);border:1px solid var(--line);border-radius:10px;
   padding:11px 17px;font-weight:800;font-size:1.05rem;color:var(--amp-ink)}
-.name-in{padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-weight:600;width:170px}
+.name-in{padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-weight:600;width:170px;min-height:44px}
+/* 결과 화면을 사진으로 받으면 누구 것인지·언제 것인지가 없어 40장을
+   가릴 수 없었다. 이름 칸 옆에 날짜를 박아 둔다 */
+.date-box{font-size:.9rem;font-weight:700;color:var(--ink-2)}
+.pres-who{margin-top:10px;font-size:.92rem;font-weight:700;color:var(--ink-2);
+  display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.pres-who .name-in{width:150px}
+.row-link{margin-top:16px;padding-top:16px;border-top:1px solid var(--line-2)}
 .res-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 /* overflow:hidden 이면 표가 넓어질 때 오른쪽 칸이 잘려 사라진다.
    잘리는 순서가 한글 뜻 → 강 → '틀림' 이라, 체크박스가 사라지면
@@ -1083,6 +1109,10 @@ body.nobar .toast{bottom:66px}
           <button class="pick" data-order="fixed"><div class="pick-t">교재 순서대로</div><div class="pick-d">단어장에 실린 순서를 지킵니다</div></button>
         </div>
       </div>
+      <!-- 링크를 읽어 설정을 맞추는 쪽(applyLink)은 처음부터 있었는데,
+           링크를 만드는 쪽(rangeParam)은 부르는 데가 없어 죽어 있었다.
+           단추 하나를 붙여 선생님이 학생별 범위를 링크로 보낼 수 있게 한다 -->
+      <div class="row-link"><button class="btn ghost sm" id="copyLink">설정 링크 복사</button></div>
     </div>
   </section>
 </div>
@@ -1101,8 +1131,13 @@ body.nobar .toast{bottom:66px}
     <div class="pres-bar"><i id="prBar"></i></div>
     <div class="pres-next" id="prNext"></div>
     <div class="pres-warn" id="prLeft"></div>
+    <!-- 연습 결과에 이름도 날짜도 없어, 사진으로 걷으면 누구 것인지 알 수 없었다 -->
+    <div class="pres-who">
+      <input type="text" class="name-in" id="prName" placeholder="학생 이름">
+      <span id="prDate"></span>
+    </div>
     <div class="print-only" style="margin-top:14px;font-size:.95rem;font-weight:700;text-align:left">
-      이름 ______________　　　날짜 ______________
+      이름 <span class="print-name" id="prPName"></span><span class="print-blank">______________</span>　　　날짜 <span class="print-name" id="prPDate"></span><span class="print-blank">______________</span>
     </div>
   </div>
 
@@ -1121,16 +1156,19 @@ body.nobar .toast{bottom:66px}
     <img class="res-logo" src="logo-wide.png" alt="영어발전소" onerror="this.style.display='none'">
     <div class="res-t">정답표</div>
     <div class="res-meta" id="resMeta"></div>
-    <div class="res-warn" id="resWarn" style="display:none"></div>
     <div class="spread" id="spread"></div>
     <div class="print-only" style="margin-top:14px;font-size:.95rem;font-weight:700">
       이름 <span class="print-name" id="pName"></span><span class="print-blank">______________</span>　　　점수 <span class="print-score" id="pScore"></span><span class="print-blank">______</span> / <span id="pTotal"></span>　　　날짜 <span class="print-name" id="pDate"></span><span class="print-blank">______________</span>
     </div>
     <div class="score-row">
       <input type="text" class="name-in" id="stuName" placeholder="학생 이름">
+      <div class="date-box" id="resDate"></div>
       <div class="score-box" id="scoreBox">0 / 0</div>
       <button class="btn ghost sm" id="clearMiss">채점 지우기</button>
     </div>
+    <!-- 시험 중 기록은 점수 아래에 둔다. 전에는 점수보다 위에 있어
+         학부모가 받는 사진의 첫 줄이 「앱 전환 n회」였다 -->
+    <div class="res-warn" id="resWarn" style="display:none"></div>
   </div>
   <div class="res-actions">
     <button class="btn amp" id="retryMiss">틀린 단어만 다시 보기</button>
@@ -1311,8 +1349,15 @@ function renderCatalog(q){
   }
   var cats = (S.catalog.categories && S.catalog.categories.length)
     ? S.catalog.categories.slice() : [];
+  /* 찾기는 띄어쓰기로 쪼개 낱말마다 모두 들어 있는 책만 남긴다.
+     붙은 말로만 찾던 때에는 「중2 동아」·「고1 2026」·「워드마스터 중등」이
+     모두 0권이었다 — 책 이름은 「동아 윤정미」, 학년은 series 에 따로 있어서
+     한 덩어리로 이어 붙인 글에 그 순서대로 들어 있지 않았다 */
+  var terms = q ? q.toLowerCase().split(/\s+/).filter(function(t){ return t; }) : [];
   var list = S.books.filter(function(b){
-    return !q || (b.name + " " + (b.series||"") + " " + (b.group||"")).toLowerCase().indexOf(q.toLowerCase()) >= 0;
+    if(!terms.length) return true;
+    var hay = (b.name + " " + (b.series||"") + " " + (b.group||"")).toLowerCase();
+    return terms.every(function(t){ return hay.indexOf(t) >= 0; });
   });
   if(!list.length){
     $("catalog").innerHTML = '<div class="empty-note">찾는 단어장이 없습니다.</div>';
@@ -1892,6 +1937,7 @@ function revealAnswers(){
 /* ============ 결과 ============ */
 function renderResult(){
   $("thUnit").textContent = S.unitWord;
+  $("resDate").textContent = todayTxt();
   $("resMeta").textContent = S.bookName + " · " + (rangeText() || "-") + " · "
     + (S.hasType ? typeTxt(S.wordType) : "전체 단어") + " · " + MODE_TXT[S.mode] + " · " + S.quiz.length + "개";
   $("pTotal").textContent = S.quiz.length;
@@ -1966,6 +2012,12 @@ function requestWake(){
 }
 function releaseWake(){ try { if(S.wake){ S.wake.release(); S.wake = null; } } catch(e){} }
 
+/* 결과 화면·인쇄에 함께 찍는 날짜 */
+function todayTxt(){
+  var d = new Date();
+  return d.getFullYear() + "." + (d.getMonth() + 1) + "." + d.getDate();
+}
+
 /* ============ 설정 링크 ============ */
 function toast(t){
   var el = $("toast");
@@ -1980,6 +2032,48 @@ function rangeParam(){
   if(!p.length) return "";
   var cont = p.every(function(v,i){ return i===0 || v === p[i-1]+1; });
   return cont && p.length > 1 ? (p[0] + "-" + p[p.length-1]) : p.join(",");
+}
+
+/* 지금 화면에 골라 둔 설정을 그대로 링크로 만든다 — applyLink 가 읽는 값과 짝이다 */
+function buildLink(){
+  if(!S.bookId) return "";
+  var q = ["b=" + encodeURIComponent(S.bookId)];
+  var r = rangeParam();
+  if(r) q.push("r=" + encodeURIComponent(r));
+  if(S.hasType) q.push("t=" + S.wordType);
+  q.push("m=" + S.mode);
+  q.push("o=" + S.order);
+  q.push("n=" + (parseInt($("count").value, 10) || 30));
+  q.push("ts=" + (parseInt($("tShow").value, 10) || 3));
+  q.push("tw=" + (parseInt($("tWrite").value, 10) || 4));
+  return location.origin + location.pathname + "?" + q.join("&");
+}
+
+/* 클립보드가 막힌 브라우저(http·구형 사파리)에서도 되도록 두 길을 둔다 */
+function copyText(t, done){
+  try {
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(t).then(function(){ done(true); },
+                                           function(){ done(fallbackCopy(t)); });
+      return;
+    }
+  } catch(e){}
+  done(fallbackCopy(t));
+}
+function fallbackCopy(t){
+  try {
+    var ta = document.createElement("textarea");
+    ta.value = t;
+    ta.setAttribute("readonly", "readonly");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, t.length);
+    var ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch(e){ return false; }
 }
 
 function readLink(){
@@ -2065,7 +2159,12 @@ var LOGO_TEXT_RATIO = 0.723;   // 로고 이미지에서 한글이 차지하는 
    교재 원문은 그대로 두고, 영어쓰기 문제로 띄울 때만 가린다.
    뜻쓰기에서는 안 가린다 — 거기서는 뜻이 답이라 가릴 이유가 없고,
    결과표에도 원문 그대로 남는다 */
-var EP_PAREN = /[\(\[（][^)\]）]*[\)\]）]/g;
+/* 괄호 덩어리를 찾는 식. 전에는 여는 기호 한 벌·닫는 기호 한 벌로 묶어
+   두었는데, 그러면 괄호 안에 대괄호가 든 「(be-was[were]-been)」 에서
+   첫 「]」 를 닫는 괄호로 읽고 끊겼다. 지운 자리가 「(be-was[were]」 라
+   「~이다, ~되다 -been)」 이 남아 영어쓰기 문제에 정답 been 이 그대로 떴다.
+   여는 기호별로 짝이 맞는 닫는 기호까지 가도록 갈라 둔다 */
+var EP_PAREN = /\([^)]*\)|（[^）]*）|\[[^\]]*\]/g;
 var EP_ROM   = /[A-Za-z]/;
 var EP_RUN   = /[A-Za-z][A-Za-z'-]*/g;
 
@@ -2689,6 +2788,7 @@ function pracShow(keep){
   if(P.auto){ clearTimeout(P.auto); P.auto = null; }
   $("prSkip").textContent = "넘기기";
   $("prSkip").classList.remove("on");
+  $("prSkip").classList.remove("hide");   /* 모를 때 누를 단추는 처음부터 보인다 */
 
   var el = $("prIn");
   $("prGo").style.display = "";
@@ -2860,6 +2960,7 @@ function pracCheck(fromKey){
       : "맞았습니다";
     beep(880, 90);
     $("prSkip").classList.remove("on");
+    $("prSkip").classList.add("hide");
     // 맞았을 때만 잠시 뒤 저절로 넘어간다
     P.auto = setTimeout(function(){ if(P.checking){ P.idx++; pracShow(); } }, 700);
   } else {
@@ -2873,6 +2974,7 @@ function pracCheck(fromKey){
         : "정답을 한 번 읽고 넘기세요. 틀린 것은 끝나고 다시 모아서 나옵니다") + "</small>";
     beep(320, 160);
     $("prSkip").classList.add("on");   // 틀렸을 때는 직접 넘겨야 한다
+    $("prSkip").classList.remove("hide");
   }
   el.focus();   // 키보드 유지
 }
@@ -2897,7 +2999,12 @@ function pracFinish(){
 
 function pracQuit(){
   PROCTOR.pause();
-  if(P.done.length && !confirm("연습을 그만둘까요?\n지금까지 푼 것은 결과로 보여드립니다.")){
+  /* 한 문제도 안 풀었을 때는 묻지 않고 바로 나갔다 — 실전은 늘 물어서
+     같은 ✕ 가 화면에 따라 다르게 움직였다. 둘 다 묻는 쪽으로 맞춘다 */
+  var ask = P.done.length
+    ? "연습을 그만둘까요?\n지금까지 푼 것은 결과로 보여드립니다."
+    : "연습을 그만둘까요?\n아직 푼 문제가 없어 결과는 나오지 않습니다.";
+  if(!confirm(ask)){
     PROCTOR.go();
     $("prIn").focus();   /* 취소하면 키보드가 내려가 있던 것을 되돌린다 */
     return;
@@ -2929,6 +3036,7 @@ function renderPracResult(){
 
   $("prScore").textContent = ok;
   $("prTotal").textContent = tot;
+  $("prDate").textContent = todayTxt();
   $("prBar").style.width = (tot ? (ok / tot * 100) : 0) + "%";
 
   var wrong = tot - ok;
@@ -3271,7 +3379,13 @@ $("prIn").addEventListener("keydown", function(e){
 });
 $("prQuit").onclick = pracQuit;
 $("prRetry").onclick = pracRetryWrong;
-$("prPrint").onclick = function(){ window.print(); };
+$("prPrint").onclick = function(){
+  /* 친 이름은 인쇄에서 빈 줄로만 나갔다 — 찍기 직전에 채워 넣는다 */
+  var nm = $("prName") ? $("prName").value.trim() : "";
+  if($("prPName")) $("prPName").textContent = nm;
+  if($("prPDate")) $("prPDate").textContent = todayTxt();
+  window.print();
+};
 $("prAgain").onclick = function(){
   /* startPractice() 안의 PROCTOR.reset() 이 기록을 지워, 한 판에 1회씩만
      걸리고 새로 시작하면 영구히 안 남았다. 「틀린 단어만 다시」처럼 이어받는다 */
@@ -3301,6 +3415,16 @@ $("gPhone").addEventListener("input", function(){
 });
 
 $("search").oninput = function(){ if(S.catalog) renderCatalog($("search").value.trim()); };
+$("copyLink").onclick = function(){
+  var url = buildLink();
+  if(!url){ toast("단어장을 먼저 골라 주세요."); return; }
+  if(!S.picked.length){ toast("범위를 먼저 골라 주세요."); return; }
+  copyText(url, function(ok){
+    toast(ok ? "설정 링크를 복사했습니다. 단톡방에 붙여넣으면 됩니다."
+             : "복사가 막혀 있습니다. 주소창의 링크를 직접 복사해 주세요.");
+    if(!ok) try { history.replaceState(null, "", url); } catch(e){}
+  });
+};
 
 function applyNumRange(){
   var a = parseInt($("rFrom").value,10), b = parseInt($("rTo").value,10);
@@ -3660,7 +3784,11 @@ function proctorLeave(kind){
     return;
   }
   if(kind === "paste" || kind === "auto"){
+    /* 연습에서는 입력칸 위 안내줄에 알렸는데, 실전에서는 아무 말 없이 막혀
+       학생이 왜 글자가 안 들어가는지 알 수 없었다. 실전에는 입력칸이 없으니
+       화면 아래 알림으로 같은 말을 띄운다 */
     if(where === "prac") pracWarn(LEAVE_TXT[kind]);
+    else toast(LEAVE_TXT[kind]);
     return;
   }
   /* 화면을 벗어났다 — 실전·연습 둘 다 먼저 덮는다 */
