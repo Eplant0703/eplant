@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>단어발전소 점검</title>
+<meta name="theme-color" content="#FEBD59">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="점검">
+<meta name="robots" content="noindex,nofollow">
+<link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;padding:14px 14px 40px;background:#F7F8FA;color:#1A1D21;
+ font-family:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+ font-size:15px;line-height:1.5;-webkit-text-size-adjust:100%}
+h2{margin:22px 0 8px;font-size:17px;font-weight:800}
+h2:first-of-type{margin-top:6px}
+.card{background:#fff;border:1px solid #E4E7EB;border-radius:12px;padding:12px}
+.row{display:flex;gap:8px;margin-top:8px}
+.row>*{flex:1}
+input{width:100%;padding:12px;border:1.5px solid #D6DAE0;border-radius:10px;
+ font:inherit;font-size:17px;background:#fff;color:inherit}
+input:focus{outline:none;border-color:#FEBD59}
+label{display:block;font-size:13px;font-weight:700;color:#5A6472;margin:10px 0 4px}
+button{padding:11px 14px;border:none;border-radius:10px;font:inherit;font-weight:700;
+ background:#1A1D21;color:#fff;cursor:pointer}
+button.sec{background:#EDF0F3;color:#1A1D21}
+.big{font-size:28px;font-weight:800;letter-spacing:-.02em}
+.sub{font-size:13px;color:#5A6472}
+#log{margin-top:10px;background:#0E1116;color:#D7DEE8;border-radius:10px;padding:10px;
+ font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.45;
+ max-height:46vh;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.hit{color:#FFB4A2;font-weight:700}
+.ok{color:#9BE5A8}
+.dim{color:#7E8A99}
+</style>
+</head>
+<body>
+
+<h2>1 · 화면 벗어남 잡기</h2>
+<div class="card">
+  <div class="big" id="awayN">0회</div>
+  <div class="sub" id="awayLast">아직 없음</div>
+  <div class="row">
+    <button class="sec" id="clr">기록 지우기</button>
+    <button id="cp">기록 복사</button>
+  </div>
+</div>
+
+<h2>2 · 자동완성 잡기</h2>
+<div class="card">
+  <label for="en">영어 칸</label>
+  <input type="text" id="en" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="영어를 쳐 보세요">
+  <label for="ko">뜻 칸</label>
+  <input type="text" id="ko" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="한글을 쳐 보세요">
+  <div class="sub" id="typeSum" style="margin-top:8px">직접 친 글자 0 · 한 번에 들어온 글자 0 · 붙여넣기 0</div>
+</div>
+
+<div id="log"></div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var lines = [], away = 0, typed = 0, bulk = 0, glue = 0;
+  var t0 = Date.now();
+
+  function stamp(){
+    var s = (Date.now() - t0) / 1000;
+    return ("    " + s.toFixed(2)).slice(-7) + "s";
+  }
+  function put(txt, cls){
+    lines.push({ t: stamp(), s: txt, c: cls || "" });
+    if(lines.length > 400) lines.shift();
+    draw();
+  }
+  function draw(){
+    var h = "";
+    for(var i = lines.length - 1; i >= 0; i--){
+      var L = lines[i];
+      h += '<div class="' + L.c + '"><span class="dim">' + L.t + '</span>  ' + L.s + '</div>';
+    }
+    $("log").innerHTML = h;
+  }
+  function vis(){ return document.visibilityState; }
+  function sumDraw(){
+    $("typeSum").textContent = "직접 친 글자 " + typed +
+      " · 한 번에 들어온 글자 " + bulk + " · 붙여넣기 " + glue;
+  }
+
+  /* ---- 1. 화면을 벗어났는지 ---- */
+  function mark(what, cls){
+    away++;
+    $("awayN").textContent = away + "회";
+    $("awayLast").textContent = what;
+    put(what, cls || "hit");
+  }
+
+  document.addEventListener("visibilitychange", function(){
+    if(document.visibilityState === "hidden") mark("visibilitychange → 숨김");
+    else put("visibilitychange → 보임", "ok");
+  });
+  window.addEventListener("blur", function(){ put("blur (창이 입력을 놓음)", "hit"); });
+  window.addEventListener("focus", function(){ put("focus (창이 입력을 되찾음)", "ok"); });
+  window.addEventListener("pagehide", function(){ put("pagehide", "hit"); });
+  window.addEventListener("pageshow", function(e){ put("pageshow" + (e.persisted ? " (되살아남)" : ""), "ok"); });
+  document.addEventListener("freeze", function(){ put("freeze (앱이 얼음)", "hit"); });
+  document.addEventListener("resume", function(){ put("resume (앱이 깨어남)", "ok"); });
+  window.addEventListener("resize", function(){
+    put("resize " + window.innerWidth + "x" + window.innerHeight, "dim");
+  });
+  if(window.visualViewport){
+    window.visualViewport.addEventListener("resize", function(){
+      var v = window.visualViewport;
+      put("보이는 영역 " + Math.round(v.width) + "x" + Math.round(v.height) +
+          " 배율 " + v.scale.toFixed(2), "dim");
+    });
+  }
+
+  /* 시계가 멈추면 = 아이폰이 앱을 세운 것. 이벤트가 하나도 안 와도 이건 잡힌다 */
+  var last = performance.now();
+  setInterval(function(){
+    var now = performance.now(), gap = now - last;
+    last = now;
+    if(gap > 700) mark("시계가 " + Math.round(gap) + "ms 멈췄음 (" + vis() + ")");
+  }, 250);
+
+  /* ---- 2. 자동완성을 눌렀는지 ---- */
+  function watch(el, name){
+    var prev = "";
+    var pend = null;
+
+    el.addEventListener("beforeinput", function(e){
+      pend = { it: e.inputType, d: e.data, ic: !!e.isComposing };
+    });
+
+    el.addEventListener("compositionstart", function(){ put(name + " 조합 시작", "dim"); });
+    el.addEventListener("compositionend", function(){ put(name + " 조합 끝", "dim"); });
+
+    el.addEventListener("input", function(e){
+      var now = el.value;
+      var d = now.length - prev.length;
+      var it = e.inputType || (pend && pend.it) || "없음";
+      var data = (e.data !== undefined && e.data !== null) ? e.data : (pend ? pend.d : null);
+      var ic = !!e.isComposing || !!(pend && pend.ic);
+      prev = now;
+      pend = null;
+
+      var isPaste = (it === "insertFromPaste");
+      var susp = (d >= 2 && !isPaste && it !== "deleteContentBackward");
+      if(d > 0){
+        if(isPaste) glue += d;
+        else if(susp) bulk += d;
+        else typed += d;
+      }
+      sumDraw();
+
+      put(name + "  글자수 " + (d >= 0 ? "+" + d : d) +
+          "  종류 " + it +
+          "  넣은값 " + (data === null ? "없음" : '"' + data + '"') +
+          "  조합중 " + (ic ? "예" : "아니오") +
+          (susp ? "   ◀ 자동완성 의심" : (isPaste ? "   ◀ 붙여넣기" : "")),
+          (susp || isPaste) ? "hit" : "");
+    });
+  }
+  watch($("en"), "영어");
+  watch($("ko"), "뜻  ");
+
+  /* ---- 버튼 ---- */
+  $("clr").onclick = function(){
+    lines = []; away = 0; typed = 0; bulk = 0; glue = 0;
+    $("awayN").textContent = "0회";
+    $("awayLast").textContent = "아직 없음";
+    sumDraw();
+    draw();
+  };
+  $("cp").onclick = function(){
+    var txt = "[단어발전소 점검]\n" +
+      navigator.userAgent + "\n" +
+      "홈화면앱 " + (navigator.standalone === true ? "예" : "아니오") +
+      " · 벗어남 " + away + "회" +
+      " · 직접 " + typed + " · 한번에 " + bulk + " · 붙여넣기 " + glue + "\n\n" +
+      lines.map(function(L){ return L.t + "  " + L.s; }).join("\n");
+    var done = function(){ $("cp").textContent = "복사됨"; setTimeout(function(){ $("cp").textContent = "기록 복사"; }, 1400); };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(done, function(){ window.prompt("직접 복사하세요", txt); });
+    } else {
+      window.prompt("직접 복사하세요", txt);
+    }
+  };
+
+  put("시작 · " + (navigator.standalone === true ? "홈화면 앱" : "브라우저 탭") + " · " + vis(), "ok");
+})();
+</script>
+</body>
+</html>
