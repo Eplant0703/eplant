@@ -1025,7 +1025,7 @@
    "unitWord": "Day",
    "mainLabel": "메인단어",
    "subLabel": "파생어",
-   "count": 1000,
+   "count": 2040,
    "units": "Day 1~40"
   },
   {
@@ -1038,7 +1038,7 @@
    "unitWord": "Day",
    "mainLabel": "메인단어",
    "subLabel": "파생어",
-   "count": 1000,
+   "count": 1335,
    "units": "Day 1~40"
   },
   {
@@ -1143,6 +1143,19 @@
    "mainLabel": "메인단어",
    "subLabel": "파생어",
    "count": 2498,
+   "units": "Day 1~50"
+  },
+  {
+   "id": "워드마스터-수능2000-2026개정",
+   "name": "수능2000 2026개정",
+   "series": "워드마스터",
+   "group": "",
+   "category": "commercial",
+   "file": "워드마스터-수능2000-2026개정.json",
+   "unitWord": "Day",
+   "mainLabel": "메인단어",
+   "subLabel": "파생어",
+   "count": 3723,
    "units": "Day 1~50"
   }
  ]

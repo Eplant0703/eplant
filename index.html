@@ -2571,7 +2571,12 @@ function koForms(raw, posHead){
 function splitKo(v, posHead){
   var t = String(v || "")
     .replace(/^\s*(?:n|v|a|ad|adv|adj|prep|pron|conj|int|aux|pl|숙|명|동|형|부|전|접|대|감)\.\s*/i, " ")
-    .replace(/[①②③④⑤⑥⑦⑧⑨⑩]/g, ",");
+    .replace(/[①②③④⑤⑥⑦⑧⑨⑩]/g, ",")
+    /* 2026 개정판 교재는 뜻을 「1 … 2 …」로 나눠 적는다.
+       이 번호로 쪼개지 않으면 "자랑스러운 2 거만한" 이 한 덩어리가 되어
+       「거만한」이라고 바르게 쓴 답이 틀린 것이 된다.
+       숫자 뒤에 빈칸이 있을 때만 번호로 본다 — 「1세대」는 뜻이다 */
+    .replace(/(^|[\s,;/])([1-9])\s+/g, "$1,");
   /* 괄호 안의 콤마·세미콜론·슬래시로는 자르지 않는다.
      "~을 고수하다(= cling to / stick to)" 를 슬래시에서 자르면
      "~을 고수하다(= cling to" 와 "stick to)" 로 갈라져,
@@ -2600,6 +2605,10 @@ function splitKo(v, posHead){
       if(String(x).replace(/^\s+/, "").indexOf(m) === 0) return;
       if(/[가-힣]/.test(inner)) extra.push(inner);
     });
+    /* 「기념[축하]하다」는 '기념하다' 또는 '축하하다' 다.
+       대괄호가 앞말에 붙어 있으면 그 앞말을 바꿔 끼운 말이다 */
+    var swap = String(x).replace(/([가-힣A-Za-z]+)\[([^\]]+)\]/g, function(mm, a, bb){ return bb; });
+    if(swap !== String(x)) extra.push(swap);
   });
   parts = parts.concat(extra);
   var out = [];
