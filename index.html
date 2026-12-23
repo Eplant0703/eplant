@@ -1297,7 +1297,7 @@ var S = {
   catalog: null, books: [], bookId: "", pending: null,
   bookName: "", unitWord: "강", mainLabel: "메인단어", subLabel: "파생어", words: [],
   units: [], picked: [], hasType: false, hasMain: false, typeNote: "",
-  openCat: "", wordType: "main", mode: "meaning", order: "random", count: 30, tab: "num",
+  openCat: "", wordType: "main", mode: "meaning", order: "random", count: 30, want: 30, tab: "num",
   quiz: [], idx: 0, timer: null, raf: null, paused: false,
   phase: "", finished: false, phaseEnd: 0, phaseLen: 0, remain: 0, doneFn: null,
   wake: null, audio: null
@@ -1737,8 +1737,15 @@ function refresh(){
   $("avail").textContent = !ready ? ""
     : !S.picked.length ? "위에서 시험 볼 범위를 골라 주세요"
     : "고른 범위에 " + max + "개 있습니다" + (max ? "" : " — 범위나 유형을 다시 골라 주세요");
-  var c = parseInt($("count").value, 10) || 0;
-  if(c > max && max > 0){ c = max; $("count").value = max; }
+  /* 바라는 문항 수(S.want)는 칸에 보이는 수와 따로 기억한다.
+     전에는 단어가 25개인 DAY 하나를 먼저 고르면 칸이 25로 줄고,
+     범위를 넓혀 단어가 100개가 돼도 25에 그대로 멈춰 있었다.
+     바라는 수는 30에서 시작해 단추·직접 입력·링크로만 바뀌고,
+     칸에는 그중 범위에 있는 만큼만 보인다. "all" 은 [범위 전체] 다 */
+  var c = S.want === "all" ? max : S.want;
+  if(max > 0 && c > max) c = max;
+  if(S.want === "all" && !max) $("count").value = "";
+  else if(c > 0 && parseInt($("count").value, 10) !== c) $("count").value = c;
   S.count = c;
   $("count").max = Math.max(max, 1);
   setChip("rCount", (ready && c > 0) ? c + "개" : null, "문항 수");
@@ -2096,7 +2103,9 @@ function buildLink(){
   if(S.hasType) q.push("t=" + S.wordType);
   q.push("m=" + S.mode);
   q.push("o=" + S.order);
-  q.push("n=" + (parseInt($("count").value, 10) || 30));
+  /* 칸에 보이는 수가 아니라 바라는 수를 담는다. 보이는 수(25)를 담으면
+     링크로 연 학생이 범위를 넓혀도 25에 멈춘다 */
+  q.push("n=" + (S.want === "all" ? "all" : S.want > 0 ? S.want : 30));
   q.push("ts=" + (parseInt($("tShow").value, 10) || 3));
   q.push("tw=" + (parseInt($("tWrite").value, 10) || 4));
   return location.origin + location.pathname + "?" + q.join("&");
@@ -2195,7 +2204,7 @@ function applyLink(q){
   $("tWrite").value = parseInt(q.tw,10) || (S.mode === "spelling" ? 7 : 4);
   syncRangeInputs();
   renderUnits();
-  if(q.n) $("count").value = parseInt(q.n,10) || 30;
+  if(q.n) S.want = q.n === "all" ? "all" : parseInt(q.n,10) > 0 ? parseInt(q.n,10) : 30;
   refresh();
   if(bad.length)
     toast("링크의 " + bad.join("·") + " 값을 알아볼 수 없어 그대로 두었습니다. 직접 골라 주세요.");
@@ -3651,10 +3660,12 @@ $("s4").querySelectorAll("[data-order]").forEach(function(b){
   };
 });
 $("s4").querySelectorAll("[data-c]").forEach(function(b){
-  b.onclick = function(){ $("count").value = b.dataset.c; refresh(); };
+  b.onclick = function(){ S.want = parseInt(b.dataset.c,10); refresh(); };
 });
-$("cAll").onclick = function(){ $("count").value = pool().length; refresh(); };
-$("count").oninput = refresh;
+$("cAll").onclick = function(){ S.want = "all"; refresh(); };
+$("count").oninput = function(){ S.want = parseInt($("count").value,10) || 0; refresh(); };
+/* 2.5 처럼 쳐도 실제로 나오는 문항 수가 칸에 보이게, 다 치고 나면 맞춘다 */
+$("count").onchange = function(){ if(S.count > 0) $("count").value = S.count; };
 
 $("start").onclick = askOpen;
 
