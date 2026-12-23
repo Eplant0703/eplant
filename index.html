@@ -237,9 +237,18 @@ input,select{font-family:inherit;font-size:1rem;color:inherit}
   .ptbl th:first-child{padding-left:10px}
 }
 /* 420px 규칙 뒤에 둬야 눌리지 않는다 */
+@media(max-width:380px){
+  .ptbl td.ko{min-width:94px}
+}
 @media(max-width:340px){
   .ptbl{font-size:.76rem}
-  .ptbl td{padding:8px 5px}
+  .ptbl td{padding:8px 4px}
+  .ptbl th{padding:9px 4px}
+  .ptbl td.en{min-width:68px}
+  .ptbl td.ko{min-width:78px}
+  .ptbl td.mine{min-width:58px}
+  .ptbl td:first-child,.ptbl th:first-child{padding-left:8px}
+  .ptbl td:first-child{width:24px}
 }
 
 .pres{display:none}
@@ -398,6 +407,7 @@ body.diag .ver-tag{display:block;width:100%;order:10;margin:2px 0 0;
 .res-warn .mk-note{font-size:.78rem;font-weight:600;color:var(--ink)}
 
 /* 정답/오답 표시 */
+.pr-mark,.pres-next,.pres-warn{word-break:keep-all;overflow-wrap:anywhere}
 .pr-mark{margin-top:14px;font-size:.95rem;font-weight:800;line-height:1.6}
 .pr-mark.ok{color:var(--go-ink)}
 .pr-mark.no{color:var(--stop-ink)}
@@ -1148,7 +1158,7 @@ body.examing .pr-lim{display:block}
 <!-- 결과 -->
 <div class="wrap pres" id="pres">
   <div class="brand">
-    <b>연습 결과</b>
+    <b id="prTitle">연습 결과</b>
     <img class="logo" src="logo-wide.png" alt="영어발전소" onerror="this.style.display='none'">
   </div>
   <div class="brand-rule"></div>
@@ -1515,6 +1525,7 @@ function renderCatalog(q){
 function selectBook(id){
   var b = S.books.filter(function(x){ return x.id === id; })[0];
   if(!b) return;
+  loadMeanings();   /* 시험을 시작하기 전에 미리 받아 둔다 */
   S.bookId = id;
   $("catalog").querySelectorAll("[data-id]").forEach(function(el){
     el.classList.toggle("on", el.dataset.id === id);
@@ -1694,7 +1705,7 @@ function rangeText(){
 }
 
 function dedupe(list){
-  var seen = {}, out = [];
+  var seen = Object.create(null), out = [];   /* {} 이면 constructor 가 이미 있는 것으로 보인다 */
   list.forEach(function(w){
     var k = String(w.en).trim().toLowerCase();
     if(seen[k]) return;
@@ -2345,114 +2356,910 @@ window.addEventListener("load", fitLogo);
 window.addEventListener("resize", fitLogo);
 
 
-/* ---------- 채점 ---------- */
+/* ---------- 채점 ----------
+   규정은 원장님 판정표 네 장(2026.12.23~24)을 그대로 옮긴 것이다. 괄호 안은 판정표 번호.
 
-/* ===== 영어 ===== */
-function normEnAns(v){
-  return String(v || "").toLowerCase()
-    .replace(/[\u2018\u2019']/g, "'")
-    .replace(/[^a-z' ]/g, " ")
-    .replace(/\s+/g, " ").trim();
+   뜻 쓰기
+     쉼표·세미콜론·번호로 나뉜 뜻은 하나만 써도 맞다 (15)
+     쓴 것은 전부 맞아야 한다. 틀린 뜻이든 비슷한 말이든 섞으면 틀리다 (16·36)
+     그 단어의 뜻으로 단어장 어디에든 실려 있으면 맞다 (18·19·37)
+       다만 이 책의 뜻과 품사까지 다르면 틀리다 — mean 「못된」에 '의미하다' (85)
+     원장님이 낱말마다 따로 정한 답은 그 단어에서만 맞거나 틀리다 (77~82). data/also.json
+     어디에도 안 실린 비슷한 말은 틀리다 (17)
+     말끝이 다르면 틀리다 (1~4·43·44·46·48). 맞게 보는 말끝은 아래 G_SET 에 있는 것뿐이다
+     안 써도 되는 것 — 을/를(8), ~ 와 A·B 자리(10), 괄호 속 말(13), '더 이상 ~않다' 의 '~않다'(14),
+                       앞에 붙은 '매우'(39), 끝의 '에'(49)
+       다만 빼고 남은 말이 다른 단어의 뜻이면 틀리다 — 거의(almost), 쉬운(easy) (38)
+     달라도 되는 것 — 조사(9), 준말(20), 맞춤법(22), 앞에 붙인 '매우'(12), 안 ~ / ~지 않는(50)
+       다만 맞춤법이 틀려서 다른 단어가 되면 틀리다 — 화제, 모레 (40)
+     꾸미는 말을 빼면 틀리다 (11). 오타는 다섯 글자부터 글쇠 하나 (21),
+       세 글자·네 글자는 바로 옆 글쇠를 누른 것만 (74). 두 글자는 봐주지 않는다 (75)
+   영어 쓰기
+     알파벳은 한 글자라도 다르면 틀리다. a·an·the 도 빠지면 틀리다 (28)
+     안 보는 것 — 대문자(24) 마침표(25) 아포스트로피(26) 붙임표(27)
+     one's 는 my·your…(29). A·B(30), to 뒤의 do·V(31), 끝의 -ing(51) 는 안 써도 맞다
+     빗금·쉼표로 나란히 적은 것은 하나만 써도 맞다 (32)
+     시험 범위 안의 단어는 뜻이 하나만 겹쳐도 맞다 (33·52)
+     범위 밖의 단어는 화면에 뜬 뜻을 다 가지고 있어야 맞다 (53)
+   문장째 든 항목은 글자까지 같아야 맞다 (34)
+
+   아이폰 옛 사파리가 정규식 뒤돌아보기를 몰라 앱이 통째로 멈춘다. 쓰지 않는다 */
+
+/* 원장님이 정한 자리. true 면 맞음 */
+var G_SET = {
+  nda: true,    /* 41 제공하다 ← 제공한다, 만나다 ← 만난다 */
+  pas: true,    /*  5 전개되다 ← 전개하다 */
+  pas2: false,  /*  거꾸로: 전개하다 ← 전개되다. 44번에 맞춰 틀림 */
+  srw: true,    /*  7 실망한 ↔ 실망스러운 */
+  hnn: true,    /* 42 열망하는 ↔ 열망한, 입증된 ↔ 입증되는 */
+  geh: false,   /* 43 놀라게 하다 ← 놀라다, 우울하게 하다 ← 우울하다 */
+  sik: false,   /* 44 소개하다 ← 소개시키다, 소개하게 하다 */
+  hi:  true,    /* 45 명확하게 ↔ 명확히 */
+  jeok: false,  /* 46 창의적인 ← 창의적 */
+  tail: true,   /* 49 옆에 ← 옆, 옆에서 */
+  ham: true,    /* 47 순수함 ← 순수, 결정 ← 결정함 */
+  eul: false,   /* 48 결정하다 ← 결정을 하다, 화난 ← 화가 난 */
+  mae: true,    /* 39 매우 아름다운 ← 아름다운 */
+  anh: true,    /* 50 보이지 않는 ← 안 보이는 */
+  thin: false,  /* 38 ~하기 쉬운 ← 쉬운, 거의 ~않다 ← 거의 */
+  homo: false,  /* 40 화재 ← 화제 */
+  num: false,   /*    4월 ← 사월 */
+  ing: true,    /* 51 look forward to -ing ← look forward to */
+  part: true,   /* 52 범위 안에서 뜻이 하나만 겹치는 단어 */
+  all: true,    /* 53 범위 밖에서 뜻이 다 겹치는 단어 */
+  p3: true,     /* 57 편향된 ← 편향한 */
+  geha: false,  /* 58 명확하게 하다 ← 명확하다 */
+  rest: true,   /* 59 기꺼이 ~하다 ← 기꺼이 를 틀리게 */
+  srw2: true,   /* 60 당황스러운 ← 당황한 */
+  near: true,   /* 61 봐준 답이 같은 범위 다른 단어의 뜻이면 틀리게 — 개최되다 ← 개최하다(hold) */
+  conf: false,  /* 62 대개 ← 대게, 들르다 ← 들리다, 개발하다 ← 계발하다 */
+  phr: true,    /* 63 미소 짓다 ← 미소 짖다 */
+  mk: true,     /* 64 당황하게 하다 ← 당황하게 만들다 */
+  hago: true,   /* 65 복잡한, 정교한 ← 복잡하고 정교한 */
+  ord: true,    /* 66 A에게 B를 ← B를 A에게 */
+  spl: true,    /* 67 역할 ← 역활 */
+  infl: true,   /* 68 inspired 「영감을 주다」 ← inspire (다른 책에 같은 뜻으로 실린 것). 거꾸로는 늘 틀림 */
+  prep: false,  /* 69 focus on 「~에 집중하다」 ← focus (위와 같음) */
+  one: false,   /* 70 범위 밖에서 뜻이 하나만 겹치는 단어 */
+  tight: false, /* 71 clear-headed ← clearheaded */
+  far: false    /* 85 mean 「못된」 ← 의미하다 — 이 단어의 다른 뜻인데 품사까지 다른 것 */
+};
+
+/* ===== 한글 : 자모 ===== */
+var LONE_JAMO = /[\u3131-\u318E]/g;
+var G_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+var G_JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
+var G_JONG = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
+var G_TWO = {"ㅘ":"ㅗㅏ","ㅙ":"ㅗㅐ","ㅚ":"ㅗㅣ","ㅝ":"ㅜㅓ","ㅞ":"ㅜㅔ","ㅟ":"ㅜㅣ","ㅢ":"ㅡㅣ",
+  "ㄳ":"ㄱㅅ","ㄵ":"ㄴㅈ","ㄶ":"ㄴㅎ","ㄺ":"ㄹㄱ","ㄻ":"ㄹㅁ","ㄼ":"ㄹㅂ","ㄽ":"ㄹㅅ","ㄾ":"ㄹㅌ","ㄿ":"ㄹㅍ","ㅀ":"ㄹㅎ","ㅄ":"ㅂㅅ"};
+function gSyl(ch){
+  var n = ch.charCodeAt(0) - 0xAC00;
+  if(n < 0 || n > 11171) return null;
+  return [Math.floor(n / 588), Math.floor(n % 588 / 28), n % 28];
+}
+/* 두벌식 자판에서 누른 글쇠 차례 */
+function gKeys(s){
+  var out = "", i, p, a;
+  for(i = 0; i < s.length; i++){
+    p = gSyl(s.charAt(i));
+    a = p ? [G_CHO.charAt(p[0]), G_JUNG.charAt(p[1]), p[2] ? G_JONG.charAt(p[2]) : ""] : [s.charAt(i)];
+    a.forEach(function(c){ if(c) out += (G_TWO[c] || c); });
+  }
+  return out;
+}
+/* 글쇠 하나만 다른가 — 바뀜·빠짐·더 들어감 */
+function gOneKey(a, b){
+  if(a === b) return true;
+  var d = a.length - b.length;
+  if(d > 1 || d < -1) return false;
+  var i = 0, j = 0;
+  while(i < a.length && i < b.length && a.charAt(i) === b.charAt(i)) i++;
+  while(j < a.length - i && j < b.length - i &&
+        a.charAt(a.length - 1 - j) === b.charAt(b.length - 1 - j)) j++;
+  return Math.max(a.length, b.length) - i - j <= 1;
 }
 
-function bareEn(v){
-  return normEnAns(v).replace(/^to /, "").replace(/ ?~ ?/g, " ")
-    .replace(/\s+/g, " ").trim();
+/* 휴대폰 두벌식 자판에서 바로 옆 글쇠를 누른 것인가 (74). 무례한 → 뮤례한, 엄격한 → 엄겯한.
+   줄마다 반 칸, 한 칸 반씩 밀려 있다. 쌍자음과 ㅒ·ㅖ 는 같은 자리다 */
+var G_PAD = ["ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "ㅋㅌㅊㅍㅠㅜㅡ"], G_SHIFT = {"ㅃ":"ㅂ","ㅉ":"ㅈ","ㄸ":"ㄷ","ㄲ":"ㄱ","ㅆ":"ㅅ","ㅒ":"ㅐ","ㅖ":"ㅔ"};
+function gPad(c){
+  c = G_SHIFT[c] || c;
+  for(var r = 0, i; r < 3; r++) if((i = G_PAD[r].indexOf(c)) >= 0) return [r, i * 2 + [0, 1, 3][r]];
+  return null;
+}
+function gNextKey(a, b){
+  if(a.length !== b.length) return false;
+  for(var i = 0, x, y, n = 0; i < a.length; i++){
+    if(a.charAt(i) === b.charAt(i)) continue;
+    x = gPad(a.charAt(i)); y = gPad(b.charAt(i));
+    if(++n > 1 || !x || !y || !((x[0] === y[0] && Math.abs(x[1] - y[1]) <= 2) || (Math.abs(x[0] - y[0]) === 1 && Math.abs(x[1] - y[1]) <= 1))) return false;
+  }
+  return n === 1;
 }
 
-/* 정답으로 인정할 영어 형태들.
-   단어장은 괄호로 '넣어도 되고 빼도 되는 말'을, 대괄호로 '바꿔 쓸 수 있는 말'을 적는다.
-     submit (to)            → submit / submit to
-     be made (up) of        → be made of / be made up of
-     until[up to] now       → until now / up to now
-     be concerned about[for]→ be concerned about / be concerned for
-   예전에는 기호만 공백으로 바꿔서 "submit to" 한 가지만 정답이었고,
-   보이는 대로 "submit" 이라고 쓰면 틀렸다. 450개 단어가 이 꼴이다. */
-function enForms(raw){
-  var s = String(raw || "");
-  var outs = [s];
+/* 소리가 같아 헷갈리는 맞춤법을 한 꼴로 모은다 (22).
+   배제/배재, 되다/돼다, 않은/안은, 꾸준히/꾸준이, 능률/능율, 스케줄/스케쥴 */
+var G_FOLD_JONG = {1:1,2:1,3:1,9:1,24:1, 4:4,5:4,6:4, 7:7,19:7,20:7,22:7,23:7,25:7, 27:0,
+  8:8,11:8,12:8,13:8,15:8, 10:16,16:16, 17:17,18:17,14:17,26:17, 21:21, 0:0};
+function gFold(s){
+  var out = "", i, ch, p, c, v, f;
+  for(i = 0; i < s.length; i++){
+    ch = s.charAt(i); p = gSyl(ch);
+    if(!p){ out += ch; continue; }
+    c = p[0]; v = p[1]; f = p[2];
+    if(v === 5 || v === 7 || v === 3) v = 1;              /* ㅔ ㅖ ㅒ → ㅐ */
+    if(v === 11 || v === 15) v = 10;                       /* ㅚ ㅞ → ㅙ */
+    if(v === 19 && c !== 11) v = 20;                       /* 늬 → 니 */
+    if(c === 12 || c === 13 || c === 14){                  /* 쥬 → 주 */
+      if(v === 2) v = 0; else if(v === 6) v = 4; else if(v === 12) v = 8; else if(v === 17) v = 13;
+    }
+    if(c === 18 && v === 20 && !f) c = 11;                 /* 히 → 이 */
+    if(c === 5 && f === 8 && (v === 17 || v === 6)) c = 11; /* 률·렬 → 율·열 */
+    f = G_FOLD_JONG[f];
+    out += String.fromCharCode(0xAC00 + c * 588 + v * 28 + f);
+  }
+  return out;
+}
+/* 소리는 조금 다르지만 누구나 하는 맞춤법 실수 (22). 틀린 꼴 → 바른 꼴 */
+var G_SPELL = [["역활","역할"],["폭팔","폭발"],["댓가","대가"],["촛점","초점"],["헛점","허점"],["잇점","이점"],["갯수","개수"],["오랜동안","오랫동안"],["몇일","며칠"],["하마트면","하마터면"],
+  ["쓸때없","쓸데없"],["어의없","어이없"],["잠구","잠그"],["담구","담그"],["치루","치르"],["가르키","가리키"],["가르키","가르치"],["건들이","건드리"],["설겆이","설거지"],["희안","희한"],["돌맹이","돌멩이"],["웅큼","움큼"],
+  ["통채로","통째로"],["일찌기","일찍이"],["더우기","더욱이"],["구지","굳이"],["뇌졸증","뇌졸중"],["낭떨어지","낭떠러지"],["아지랭이","아지랑이"],["널판지","널빤지"],["곱배기","곱빼기"],["승락","승낙"],["안밖","안팎"],
+  ["눈쌀","눈살"],["윗층","위층"],["아랫층","아래층"],["꼭지점","꼭짓점"],["등교길","등굣길"],["하교길","하굣길"],["최대값","최댓값"],["최소값","최솟값"],["장마비","장맛비"],["전세집","전셋집"],
+  ["꺼꾸로","거꾸로"],["부딪히","부딪치"],["부딪치","부딪히"],["눈섶","눈썹"],["눈섭","눈썹"],["넙적","넓적"],["숨박꼭질","숨바꼭질"],["꼽슬","곱슬"],["어름","얼음"],
+  ["스런","스러운"],["메세지","메시지"],["케익","케이크"],["케잌","케이크"],["쎈터","센터"],["센타","센터"],["쎈타","센터"],["밧데리","배터리"],["빳데리","배터리"],["밧테리","배터리"],
+  ["프라스틱","플라스틱"],["로보트","로봇"],["초코렛","초콜릿"],["초코릿","초콜릿"],["수퍼","슈퍼"],["부페","뷔페"],["까페","카페"],["타올","타월"],["샌달","샌들"],["후라이팬","프라이팬"],["컨텐츠","콘텐츠"],["워크샵","워크숍"],["스폰지","스펀지"],
+  ["싸이트","사이트"],["써비스","서비스"],["썬글라스","선글라스"],["썬그라스","선글라스"],["선그라스","선글라스"],["발렌타인","밸런타인"],["알콜","알코올"],["플랭카드","플래카드"],["플랜카드","플래카드"],["데이타","데이터"],["디지탈","디지털"],
+  ["텔레비젼","텔레비전"],["비젼","비전"],["쇼파","소파"],["커텐","커튼"],["엘레베이터","엘리베이터"],["엘레베이타","엘리베이터"],["엘리베이타","엘리베이터"],["에스카레이터","에스컬레이터"],["에스컬레이타","에스컬레이터"],["카운셀러","카운슬러"],
+  ["코메디","코미디"],["판넬","패널"],["팜플렛","팸플릿"],["팜플릿","팸플릿"],["팸플렛","팸플릿"],["터미날","터미널"],["할로윈","핼러윈"],["핼로윈","핼러윈"],["로얄","로열"],["바베큐","바비큐"],["씨리얼","시리얼"],["알러지","알레르기"],["알레지","알레르기"],
+  ["자켓","재킷"],["쟈켓","재킷"],["재켓","재킷"],["케찹","케첩"],["콘테이너","컨테이너"],["테잎","테이프"],["테입","테이프"],["플래쉬","플래시"],["까메라","카메라"],["화일","파일"],["스프","수프"],["레스트랑","레스토랑"],["챔피온","챔피언"],
+  ["쉐프","셰프"],["미스테리","미스터리"],["카달로그","카탈로그"],["도너츠","도넛"],["도넛츠","도넛"],["쏘스","소스"],["싸인","사인"],["씨즌","시즌"],["씨리즈","시리즈"],["씨스템","시스템"],["뮤지칼","뮤지컬"],["다큐멘타리","다큐멘터리"],["콜레스트롤","콜레스테롤"]];
+/* 뜻 하나로만 쓴 답일 때 : 어름 → 얼음, 바램 → 바람 */
+var G_SPELL1 = {"바램": "바람", "바램직한": "바람직한", "해빛": "햇빛", "해볕": "햇볕", "해살": "햇살", "기발": "깃발", "코물": "콧물"};
+/* 사이시옷을 빠뜨렸거나 더 붙인 것 — 나무가지, 바다가 */
+function gSiot(a, b){
+  if(a.length !== b.length || a.length < 3 || /다$/.test(b)) return false;
+  for(var i = 0, d = 0, x, y; i < a.length; i++){
+    if(a.charAt(i) === b.charAt(i)) continue;
+    x = gSyl(a.charAt(i)); y = gSyl(b.charAt(i));
+    if(++d > 1 || i === a.length - 1 || !x || !y || x[0] !== y[0] || x[1] !== y[1] || !((x[2] === 0 && y[2] === 19) || (x[2] === 19 && y[2] === 0))) return false;
+  }
+  return d === 1;
+}
+function gSpells(s){
+  var out = [s];
+  if(G_SET.conf && /^들리/.test(s)) out.push(s.replace(/^들리/, "들르"));
+  if(!G_SET.spl) return out;
+  if(G_SPELL1[s]) out.push(G_SPELL1[s]);
+  G_SPELL.forEach(function(x){ if(s.indexOf(x[0]) >= 0) out.push(s.split(x[0]).join(x[1])); });
+  return out;
+}
+/* 맞춤법이 틀린 것이 아니라 아예 다른 말인 짝. 「모래」에 '모레' 는 틀리다 */
+var G_HOMO = [["화제","화재"],["읽다","익다"],["것","겉"],["이야기하다","얘기하다","예기하다"],["때","떼"],["후에","후예"],["잎","입"],["빛","빗","빚"],["샘","셈"],["세게","세계"],["담다","닮다"],["다음","닿음"],["알다","앓다"],["예정","애정"],["끌다","끓다"],["거쳐","거처"],["닳다","달다"],["있다","잊다","잇다"],["실은","싫은"],["개","게","계"],["한개","한계"],["곧","곳"],["몫","목"],["집","짚"],["맡다","맞다"],["게시","개시","계시"],["팬","펜"],["게시자","개시자"],["세","새"],["가지다","갖다","같다"],["장래","장례"],["젓다","젖다"],["짓다","짖다"],["묵다","묶다"],["전체","전채"],["밀짚","밀집"],["관계","관개"],["계략","개략"],["가게","가계"],["꿰다","꾀다"],["채","체"],["붙다","붓다"],["쌓다","싸다"],["환희","환히"],["제발","재발"],["값","갑"],["계정","개정"],["닷","닻"],["제단","재단"],["새다","세다"],["체제","체재"],["정열","정렬"],["제목","재목"],["부재","부제"],["밟음","발음"],["기제","기재"],["재정","제정"],["제물","재물"],["찧다","찌다"],["모래","모레"],["매다","메다"],["베다","배다"],["떼다","때다"],["낫다","낮다","낳다","났다"],["업다","없다"],["깊다","깁다"],["빗다","빚다"],["재고","제고"],["대다","데다"],["재외","제외"],["결재","결제"],["배","베"],["내","네"],["맛이하다","맞이하다"],["끄다","끊다"],["끌다","끊다"],["끊다","끈다"],["알다","앉다"],["낳다","나다"]
+  ,["앉다","안다","않다"],["덮다","덥다"],["낮","낫","낯","낱"],["삶","삼"],["예","애"],["삶다","삼다"],["집다","짚다"],["막다","맑다"],["박다","밝다"],["밝히다","박히다"]
+  ,["해치다","헤치다"],["세우다","새우다"],["먹이다","먹히다"],["익히다","읽히다"],["쌓이다","싸이다"],["없다","엎다"],["없어지다","엎어지다"],["열다","엷다"],["따다","땋다"],["떨다","떫다"]
+  ,["묵다","묽다"],["묶다","묽다"],["속다","솎다"],["굳다","궂다"],["짓다","짙다"],["짖다","짙다"],["잃다","일다"],["이다","희다"],["새로","세로"],["세게","새게"],["한낱","한낮"],["매일","메일"],["매주","메주"],["메달","매달"]
+  ,["애매","예매"],["제기","재기"],["유래","유례"],["회계","회개"],["성채","성체"],["교제","교재"],["군대","군데"],["소개","소계"],["연예","연애"],["예견","애견"],["예증","애증"],["유체","유채"],["자제","자재"],["재개","재계"]
+  ,["재주","제주"],["전례","전래"],["전제","전재"],["제위","재위"],["주제","주재"],["중계","중개"],["중계인","중개인"],["집단","짚단"],["축제","축재"],["타개","타계"],["폐기","패기"],["폐물","패물"],["폐인","패인"],["해안","혜안"]
+  ,["개량","계량"],["개간","계간"],["종래","종례"],["사제","사재"],["빛줄기","빗줄기"],["수혜자","수해자"],["재조사","제조사"]];
 
-  /* 대괄호 — 바로 앞 낱말과 바꿔 쓸 수 있다는 표시.
-     be[get] angry with[at/about] 처럼 여러 개가 겹쳐 있으므로 전부 펼친다 */
-  var guard = 0;
-  while(guard++ < 6){
+/* 준말·늘인 말을 한 꼴로 (20) */
+var G_SHORT = [["에대하여","에대해"],["대하여","대해"],["대해서","대해"],["위하여","위해"],["위해서","위해"],
+  ["통하여","통해"],["통해서","통해"],["의하여","의해"],["의해서","의해"],["관하여","관해"],["관해서","관해"],
+  ["이야기","얘기"],["이루어","이뤄"],["바꾸어","바꿔"],["나누어","나눠"],["놓아","놔"],["되어","돼"],
+  ["무엇","뭐"],["조금","좀"],["가지다","갖다"],["가지고","갖고"],["가지는","갖는"],["머무르","머물"],
+  ["이외에","외에"],["서두르","서둘"],["서투르","서툴"],["서투른","서툰"],["그런데","근데"],["그러면","그럼"],["마음","맘"]];
+function gShort(s){
+  G_SHORT.forEach(function(x){ if(s.indexOf(x[0]) >= 0) s = s.split(x[0]).join(x[1]); });
+  return s.replace(/하여서|하여|해서/g, "해").replace(/([에을]\s?)따라서/g, "$1따라")
+    .replace(/([아어여러려쳐겨져와워])서(?=\s*$)/, "$1")
+    .replace(/트리(?=[다는고기지며면게])/g, "뜨리").replace(/트린/g, "뜨린").replace(/트려/g, "뜨려").replace(/트림(?=\s*$)/, "뜨림")
+    .replace(/(?:하지|치|지)(?=\s*(?:않|못))/g, "지");
+}
+
+/* ===== 한글 : 단어장 뜻을 읽는다 ===== */
+var G_JOSA = "에게서는|에게서|에서는|에서|에게는|에게|에는|으로부터|로부터|으로서|로서|으로써|로써|으로는|으로|로는|로|까지|부터|보다|처럼|한테|께|이나|나|이라고|라고|이라는|라는|을|를|이|가|은|는|에|와|과|의|도|만";
+var G_TAIL = new RegExp("^(.*?)(" + G_JOSA + ")$");
+var G_ALLJ = new RegExp("^(?:" + G_JOSA + ")$");
+var G_POS = /^(?:n|v|a|ad|adv|adj|prep|pron|conj|int|aux|pl|vi|vt)\.?$/i;
+function gEsc(s){ return s.replace(/[\\^$.*+?()[\]{}|\/\-]/g, "\\$&"); }
+/* 한글에 붙은 로마자는 안 써도 된다 — 「A하고 싶다」「postpone의」 */
+function gOpt(s){ return gEsc(s).replace(/[A-Z]+/g, "(?:$&)?"); }
+
+/* 괄호 밖의 쉼표·세미콜론·빗금·번호에서 뜻을 나눈다 */
+function gPieces(v, mine){
+  var t = String(v || "").replace(/[①②③④⑤⑥⑦⑧⑨⑩]/g, ",").replace(/[，、]/g, ",").replace(/；/g, ";").replace(/[\r\n]+/g, ",")
+    .replace(/([0-9]),\s?([0-9]{3})(?![0-9])/g, "$1$2");                /* 1, 000 은 한 수다 */
+  /* 「1 … 2 …」 번호. 「1세대」「4월」처럼 붙은 숫자는 뜻이다.
+     학생 답은 1과 2가 다 있을 때만 번호로 본다 — '4 월' 을 지우지 않게 */
+  if(!mine) t = t.replace(/(^|[\s,;\/])([1-9])\s+/g, "$1,")
+    .replace(/\s(?:n|v|a|ad|prep|pron|conj)\s+(?=[가-힣~(〈<])/g, ";");   /* 「a 외부의 n 외부」 */
+  else if(/(^|[\s,;\/])1[.)\s]/.test(t) && /[\s,;\/]2[.)\s]/.test(t)) t = t.replace(/(^|[\s,;\/])([1-9])[.)\s]\s*/g, "$1,");
+  var out = [], buf = "", dep = 0, i, ch;
+  for(i = 0; i < t.length; i++){
+    ch = t.charAt(i);
+    if(ch === "(" || ch === "[") dep++;
+    else if(ch === ")" || ch === "]"){ if(dep) dep--; }
+    if(!dep && (ch === "," || ch === ";" || ch === "/" || ch === "→")){ out.push(buf); buf = ""; continue; }
+    buf += ch;
+  }
+  out.push(buf);
+  out = out.map(function(x){
+    return x.replace(/^\s*(?:n|v|a|ad|adv|adj|prep|pron|conj|int|aux|pl|vi|vt)\.?\s+(?=\S)/i, "").trim();
+  }).filter(function(x){ return /[가-힣0-9A-Za-z]/.test(x) && !G_POS.test(x); });
+  /* 책의 사람[것] 을 쉼표로 옮겨 적은 자리. 「반대되는 사람, 것」의 것 → 반대되는 것,
+     「정반대의 물건, 사람」의 사람 → 정반대의 사람, 「불합격품, 자」의 자 → 불합격자 */
+  for(i = 1; i < out.length; i++){
+    var m = /^(?:것(?:\(들\))?|사람|물건|일|식물)$/.test(out[i]) && out[i - 1].match(/^(.*[은는한된운런의]\s)(?:사람|것|물건|일|동물|식물)$/);
+    if(m) out[i] = m[1] + out[i].replace("(들)", "");
+    else if(out[i] === "자" && /..품$/.test(out[i - 1])) out[i] = out[i - 1].slice(0, -1) + "자";
+  }
+  return out;
+}
+
+/* 뜻 하나를, 대괄호와 표시를 풀어 쓸 수 있는 꼴로 늘어놓는다 */
+var G_NPI = /^(더 이상|더는|결코|전혀|절대로|절대|좀처럼|한 번도|아무도|아무것도|아무데도|어디에도|조금도|하나도|누구도|어느 쪽도)$/;
+function gAlts(p, asIs){
+  var s = String(p || "")
+    .replace(/[〈<＜][^〉>＞]*[〉>＞]/g, " ")          /* 〈집합적〉 같은 표시 */
+    .replace(/^\s*\+\s*절\s*:/, " ")
+    .replace(/[\u4E00-\u9FFF\uF900-\uFAFF]+/g, "")     /* 한자 */
+    .replace(/…/g, "...").trim();
+  var list = [], m;
+  if((m = s.match(/^\(([^()]*[가-힣][^()]*)\)$/)) || (m = s.match(/^\[([^\[\]]*[가-힣][^\[\]]*)\]$/))) s = m[1];
+  while((m = s.match(/\(\s*=\s*([^()]*[가-힣][^()]*)\)/))){   /* 어머니 (= 엄마) */
+    list.push(m[1]); s = s.replace(m[0], " ");
+  }
+  s = s.replace(/\([^()가-힣0-9]*\)/g, " ").replace(/\([^()가-힣0-9]*\)/g, " ");
+  s = s.replace(/^\s*\[[^\]]*\]\s*/, "");             /* 맨 앞 [장소] 는 쓰임 표시 */
+  var work = [s], guard = 0;
+  while(guard++ < 4){
     var next = [], grew = false;
-    outs.forEach(function(t){
-      var m = t.match(/^([\s\S]*?)(\S*)\[([^\]]*)\]([\s\S]*)$/);
-      if(!m){ next.push(t); return; }
+    work.forEach(function(t){
+      var k = t.match(/^([\s\S]*?)\[([^\]]*)\]([\s\S]*)$/);
+      if(!k){ next.push(t); return; }
       grew = true;
-      next.push(m[1] + m[2] + m[4]);            /* 대괄호를 뺀 형태 */
-      m[3].split("/").forEach(function(alt){    /* 바꿔 쓸 수 있는 말마다 */
-        next.push(m[1] + alt + m[4]);
+      next.push(k[1] + k[3]);
+      if(!/[가-힣]/.test(k[2]) || /[A-Za-z]{2,}/.test(k[2])) return;
+      k[2].split(/[,·\/]/).forEach(function(inn){
+        inn = inn.trim(); if(!inn) return;
+        if(/\s$/.test(k[1]) || !k[1]){ next.push(inn + k[3]); return; }     /* 줍다 [집어 들다] */
+        var pre = k[1].match(/^([\s\S]*?)([^\s()]+)$/), head = pre ? pre[1] : "", word = pre ? pre[2] : "";
+        var suf = word.match(/^(.+?)(하다|되다|시키다|하는|되는|한|된)$/);
+        if(suf && /^(하다|되다|시키다|하는|되는|한|된)$/.test(inn)){ next.push(head + suf[1] + inn + k[3]); return; }
+        next.push(head + inn + k[3]);                                         /* 기념[축하]하다 */
       });
     });
-    outs = next.slice(0, 48);                   /* 너무 많이 불어나지 않게 */
+    work = next.slice(0, 24);
     if(!grew) break;
   }
-
-  /* 끝에 자리표시가 하나만 붙은 것은 빼고도 인정한다.
-     long for N / compensate for A / may well V 처럼 단어장이 품사를 적어 둔 것이라
-     학생은 "long for" 라고 쓴다. provide A with B 처럼 둘 이상이면 그대로 둔다 */
-  var ph = [];
-  outs.forEach(function(t){
-    ph.push(t);
-    if(/\s[ABNVnv]$/.test(t) &&
-       (t.match(/(?:^|\s)[ABNVnv](?=\s|$)/g) || []).length === 1)
-      ph.push(t.replace(/\s[ABNVnv]$/, ""));
+  list = work.concat(list);
+  var out = [];
+  function add(x){ x = x.replace(/\s+/g, " ").trim(); if(x && out.indexOf(x) < 0) out.push(x); }
+  list.forEach(function(x){
+    add(x);
+    if(asIs) return;
+    var c;
+    if(G_SET.geh && (c = x.match(/^([\s\S]*[가-힣])게 하다$/))) add(c[1] + "다");
+    else if(G_SET.geha && (c = x.match(/^([\s\S]*[가-힣]하)게 (?:하|만들)다$/))) add(c[1] + "다");
+    if(G_SET.mk && (c = x.match(/^([\s\S]*[가-힣]게) (하|만들)다$/))) add(c[1] + (c[2] === "하" ? " 만들다" : " 하다"));
+    if(G_SET.ord && (c = x.match(/^([A-Z][가-힣]+) ([A-Z][가-힣]+) (.+)$/)) && G_ALLJ.test(c[1].slice(1)) && G_ALLJ.test(c[2].slice(1)) && !/^.[와과이가]/.test(c[1])) add(c[2] + " " + c[1] + " " + c[3]);
+    /* 「매우 ~한」에서 매우를 빼면 '한' 만 남는다. 뜻이 있는 말이 남을 때만 뺀다 */
+    if(G_SET.mae && (c = x.match(/^(?:매우|아주|몹시|대단히|굉장히|무척|정말로|정말|엄청|엄청나게) (.+)$/))
+      && /[가-힣]/.test(c[2] = c[1].replace(/(?:~|\.{2,})[가-힣]*|\([^)]*\)|\s/g, "")) && !G_THIN.test(c[2])) add(c[1]);
+    if(G_SET.num && (c = x.match(/^(1[0-2]|[1-9])월$/))) add(["일","이","삼","사","오","유","칠","팔","구","시","십일","십이"][c[1] - 1] + "월");
+    if(G_SET.anh && (c = x.match(/^([\s\S]*?)([가-힣]+)지 (않는|않은|않다)$/))) gAn(c[2], c[3]).forEach(function(z){ add(c[1] + z); });
+    /* 더 이상 ~않다 ← 더 이상 (14) */
+    var q = x.replace(/[()]/g, " ").replace(/\s+/g, " ").trim().match(/^([가-힣 ]+?)\s*(?:~|\.{2,}).*(?:않|없|아니|아닌)[가-힣]*(?:·[가-힣]+)?$/);
+    if(q && (G_SET.thin || G_NPI.test(q[1]))){ add(q[1]); add(q[1] + " \u0001"); }
   });
-  outs = ph;
+  return out;
+}
 
-  /* 괄호 — 넣은 형태와 뺀 형태 둘 다 */
-  var more = [];
-  outs.forEach(function(t){
-    more.push(t.replace(/[()]/g, " "));            /* 괄호 안을 넣은 형태 */
-    more.push(t.replace(/\([^)]*\)/g, " "));       /* 괄호 안을 뺀 형태 */
+/* 보이지 않는 → 안 보이는, 동의하지 않다 → 동의 안 하다 */
+function gAn(stem, end){
+  var out = [], n = stem.length, last = gSyl(stem.charAt(n - 1)), done, code = stem.charCodeAt(n - 1), head = stem.slice(0, n - 1);
+  if(!last) return out;
+  if(end === "않다") done = [stem + "다"];
+  else if(end === "않는") done = [(last[2] === 8 ? head + String.fromCharCode(code - 8) : stem) + "는"];
+  else done = !last[2] ? [head + String.fromCharCode(code + 4)]
+    : last[2] === 17 ? [stem + "은", head + String.fromCharCode(code - 17) + "운"] : [stem + "은"];
+  done.forEach(function(d){
+    out.push("안 " + d);
+    if(n > 2 && stem.charAt(n - 1) === "하") out.push(stem.slice(0, n - 1) + " 안 " + d.slice(n - 1));
   });
+  return out;
+}
+var G_NEG = "(?:하지|지)?(?:않|없|아니|아닌|못)[가-힣]*";
+var G_BOX = /^(?:사물함|항공모함|잠수함|투표함|우편함|보관함|구축함|순양함)$/;
+var G_FOLDING = false;
+/* 말끝. 여기 적은 것 말고는 글자가 같아야 한다 */
+function gEnd(t){
+  var m, e = gOpt(t), K = G_SET, x;
+  function any(list){ return list.length > 1 ? "(?:" + list.join("|") + ")" : list[0]; }
+  if((m = t.match(/^(.+)시키(다|는)$/))) return gOpt(m[1]) + "(?:" + (m[2] === "다" ? any(K.nda ? ["시키다","시킨다","하다","한다","하게하다","하게한다"] : ["시키다","하다","하게하다"]) : any(["시키는","하는"])) + ")";
+  if((m = t.match(/^(.+)시킨$/))) return gOpt(m[1]) + "(?:시킨|한)";
+  if((m = t.match(/^(.+)시킴$/))) return gOpt(m[1]) + "(?:시킴|함)";
+  if((m = t.match(/^(.*)하다$/))){
+    x = ["하다"]; if(K.nda) x.push("한다");
+    if(m[1].length > 1){
+      if(K.pas2){ x.push("되다"); if(K.nda) x.push("된다"); }
+      if(K.sik){ x.push("시키다", "하게하다"); if(K.nda) x.push("시킨다", "하게한다"); }
+      if(K.eul) x.push("[을를]하다", K.nda ? "[을를]한다" : "[을를]하다");
+    }
+    return gOpt(m[1]) + any(x);
+  }
+  if((m = t.match(/^(.{2,})되다$/))){
+    x = ["되다"]; if(K.nda) x.push("된다");
+    if(K.pas){ x.push("하다"); if(K.nda) x.push("한다"); }
+    return gOpt(m[1]) + any(x);
+  }
+  if((m = t.match(/^(.{2,})(한|하는|스러운|로운)$/))){
+    var ha = /^하/.test(m[2]) || m[2] === "한";
+    x = [m[2]];
+    if(ha){
+      if(K.hnn) x.push(m[2] === "하는" ? "한" : "하는");
+      if(K.srw && (K.hnn || m[2] === "한")) x.push("스러운","로운");
+    } else {
+      if(K.srw) x.push(m[2] === "로운" ? "스러운" : "로운");
+      if(K.srw2) x.push("한","하는");
+    }
+    return gOpt(m[1]) + any(x);
+  }
+  if((m = t.match(/^(.*)(된|되는)$/))){
+    x = K.hnn ? ["된","되는"] : [m[2]];
+    if(K.p3 && m[1].length > 1 && m[2] === "된") x.push("한");           /* 완료된 ← 완료하는 은 아니다 */
+    return gOpt(m[1]) + any(x);
+  }
+  /* 상처 입은 ↔ 상처 입는. 받침이 있어야 은·는이 말끝이다 */
+  if(K.hnn && (m = t.match(/^(.*[가-힣])(은|는)$/)) && (x = gSyl(m[1].slice(-1))) && x[2] && !/(?:에|있|같|많|적|좋|높|낮|깊|얕|넓|좁|짧|굵|얇|밝|젊|늙|옳|작)$/.test(m[1])) return gOpt(m[1]) + "[은는]";
+  /* 떨어진 ↔ 떨어지는 */
+  if(K.hnn && /[가-힣]{2}$/.test(t) && (x = gSyl(t.slice(-1))) && x[2] === 4 && !/(?:한|된|은|는|운|긴|큰|인)$/.test(t))
+    return "(?:" + e + (K.ham ? "함?" : "") + "|" + gOpt(t.slice(0, -1)) + String.fromCharCode(t.charCodeAt(t.length - 1) - 4) + "는)";
+  if(K.hnn && (m = t.match(/^(.*[가-힣]{2})는$/)) && (x = gSyl(m[1].slice(-1))) && !x[2] && !/(?:에|로|까지|게|하|되)$/.test(m[1]))
+    return "(?:" + e + "|" + gOpt(m[1].slice(0, -1)) + String.fromCharCode(m[1].charCodeAt(m[1].length - 1) + 4) + ")";
+  /* 사전에(미리)/사전(dictionary), 성에(frost)/성(castle) 는 빼면 다른 말이다 (38) */
+  if(K.tail && !/^(?:사전에|성에|한번에)$/.test(t) && (m = t.match(/^(.*[가-힣])(?:에|에서)$/))) return gOpt(m[1]) + "(?:에서|에)?[은는]?";
+  if(K.jeok && (m = t.match(/^(.+적)인$/))) return gOpt(m[1]) + "인?";
+  if((m = t.match(/^(.+)(히|하게)$/)) && K.hi && m[1] !== "특") return gOpt(m[1]) + "(?:히|하게)";
+  if((m = t.match(/^(.*)것$/))) return gOpt(m[1]) + "(?:것|거)";
+  if((m = t.match(/^(.{2,})함$/)) && !G_BOX.test(t)) return gOpt(m[1]) + (K.ham ? "함?" : "함");
+  if((m = t.match(/^(.+(?:에서|에게|부터|까지|으로|보다|에|로))(?:은|는)?$/)) && (t.length > 2 || /에$/.test(t))) return gOpt(m[1]) + "[은는]?";
+  /* 만나다 ← 만난다, 읽다 ← 읽는다, 만들다 ← 만든다 */
+  if(K.nda && !G_FOLDING && (m = t.match(/^(.*[가-힣])다$/)) && !/(?:이|있|없|같|싶)다$/.test(t) && (x = gSyl(m[1].slice(-1)))){
+    var ge = K.sik ? "|" + gOpt(m[1]) + "게하다" : "";
+    if(!x[2] || x[2] === 8) return "(?:" + e + "|" + gOpt(m[1].slice(0, -1)) + String.fromCharCode(m[1].charCodeAt(m[1].length - 1) + (x[2] ? -4 : 4)) + "다" + ge + ")";
+    return "(?:" + gOpt(m[1]) + "는?다" + ge + ")";
+  }
+  if(K.sik && (m = t.match(/^(.*[가-힣])다$/)) && !/(?:이|있|없|같|싶)다$/.test(t)) return "(?:" + e + "|" + gOpt(m[1]) + "게하다)";
+  if(K.ham && /^[가-힣]{2,}$/.test(t) && !/(?:다|한|된|는|운|린|긴|른|게|히|에|서|함|것|을|를)$/.test(t) && !G_BOX.test(t + "함")) return e + "함?";
+  return e;
+}
+var G_SLOT = /^(?:~|\.{2,}|-)*([A-Z]?)(?:~|\.{2,})*$/;
+function gClass(j){
+  if(/^[을를]$/.test(j)) return "[을를]";
+  if(/^(?:으?로|으?로써)$/.test(j)) return "(?:으로|로|으로써|로써)";
+  if(/^(?:에게|에|한테|께)$/.test(j)) return "(?:에게|에|한테|께)";
+  if(/^[와과]$/.test(j)) return "(?:와|과|이랑|랑|하고)";
+  if(/^[이가]$/.test(j)) return "[이가]";
+  if(/^[은는]$/.test(j)) return "[은는]";
+  return gEsc(j);
+}
 
-  var res = [];
-  more.forEach(function(t){
-    [normEnAns(t), bareEn(t)].forEach(function(v){
-      if(v && res.indexOf(v) < 0) res.push(v);
+/* ~ 뒤에 붙어 빈자리와 함께 빠져도 되는 말 — 조사, 그리고 하다·되다·이다의 말끝 (10) */
+var G_JX = new RegExp("^(?:" + G_JOSA + "|은커녕|조차|마저|만큼|마다|든지|이든|이라도|들|중|중에서|같은|같이)+$");
+var G_FILL = new RegExp("^(?:(?:하|되)(?:다|는|기|게|지|고|며|면서|면|도록|려고|려는|려|러|든|자|자마자|던|더라도|라고|겠다고|고자|곤|느라|려던|기를|기로|기만|기에|기는커녕|는지|지만)"
+  + "|한|할|함|된|될|됨|한다|했다|하여|해서|해도|해야|해야만|해|할지|할지도|해지다|해내다|해달라고|해보라고|한다고|함에|된다"
+  + "|이다|인|일|임|임이|임을|이기|이기를|이므로|이지만|이긴|이었다|이면|라면|이라면|면|일지라도|일지도|인지|이라고|라고|이라는|라는|뿐|뿐인|뿐이다)$");
+/* 빈자리를 빼고 이것만 남으면 뜻이 없거나 다른 단어의 뜻이 된다.
+   「~해야 한다」에 '한다', 「~하기 쉬운」에 '쉬운', 「~하게 만들다」에 '만들다' */
+var G_THIN = new RegExp("^(?:하다|한다|하는|해주다|되다|된다|있다|있는|없다|없는|않다|않는|않은|이다|아니다|아닌|아니라|못하다|하면|것|것은|것이다|수있다|수있는|수없다|수없는"
+  + "|만들다|만드는|시키다|주다|두다|보다|말다|만하다|만한|듯하다|뻔하다|모른다|내다|때|때는|중|한|자|함|잘|더|막|곧|가장|매우|아주|너무|몹시|거의|거의(?:수없|않|없)[가-힣]*|따라서"
+  + "|쉽다|쉬운|쉬움|쉽게하다|어렵다|어려운|힘들다|힘든)$");
+/* 「~보다 많은」에 '많은' — 견주는 말이 빠지면 many 가 된다 */
+var G_GRADE = /^(?:많|적|크|큰|작|높|낮|무겁|무거|가볍|가벼|중요|중대|길|긴|짧|빠르|빠른|느리|느린|좁|넓|좋)/;
+/* ~ 없이 조사만 홀로 선 자리 — 「을 뿌리다」「로 이어지다」.
+   「앞을 보다」의 '보다', 「나 자신」의 '나', 「이 경우에」의 '이' 는 조사가 아니다 */
+function gLone(jo, k, u){
+  if(k > 0) return false;
+  if(/^(?:이|가|은|는|도|만)$/.test(jo)){ var z = u[u.length - 1]; return u.length > 1 && (/다$/.test(z.t || "") || /^또한/.test(u[1].t || "")); }
+  return jo !== "나" && jo !== "이나";
+}
+/* 풀어 쓴 꼴 하나를 정규식 글로 옮긴다. 띄어쓰기는 보지 않는다 */
+function gSource(alt, noSlot, tight){
+  if(/\u0001$/.test(alt)) return gEsc(alt.replace(/\s*\u0001$/, "").replace(/\s/g, "")) + G_NEG;
+  var u = [], i = 0, buf = "", glue = false, ch, dep, j;
+  function flush(){ if(buf){ u.push({t: buf, g: glue}); buf = ""; } }
+  while(i < alt.length){
+    ch = alt.charAt(i);
+    if(ch === "("){
+      var gl = !!buf || (i > 0 && !/\s/.test(alt.charAt(i - 1)));
+      flush(); dep = 1; j = i + 1;
+      while(j < alt.length && dep){ if(alt.charAt(j) === "(") dep++; else if(alt.charAt(j) === ")") dep--; j++; }
+      u.push({p: alt.slice(i + 1, dep ? j : j - 1).replace(/[()]/g, " "), g: gl});
+      i = j; glue = i < alt.length && !/\s/.test(alt.charAt(i)); continue;
+    }
+    if(/\s/.test(ch)){ flush(); glue = false; i++; continue; }
+    if(ch !== ")") buf += ch;
+    i++;
+  }
+  flush();
+  var words = [];
+  u.forEach(function(x, k){
+    if(x.t === undefined) return;
+    var t = x.t.replace(/[·:'"“”‘’!?]/g, "").replace(/\.$/, "");
+    var m = t.match(G_TAIL), base = m ? m[1] : t, jo = m ? m[2] : "";
+    var s1 = base.match(G_SLOT), hang = t.match(/^(?:~|\.{2,})+([가-힣]+)$/);
+    x.k = k;
+    if(hang && G_JX.test(hang[1])){ x.slot = true; x.L = ""; x.jo = hang[1]; }
+    else if(s1 && base){ x.slot = true; x.L = s1[1]; x.jo = jo; }
+    else if(jo && !base && !x.g && gLone(jo, k, u)){ x.slot = true; x.L = ""; x.jo = jo; }
+    else if(t && (s1 = t.match(G_SLOT))){ x.slot = true; x.L = s1[1]; x.jo = ""; }
+    else x.w = t.replace(/^(?:~|\.{2,}|-)+/, "").replace(/(?:~|\.{2,}|-)+$/, "").replace(/[~.\-=]/g, "");
+    if(x.w) x.w = x.w.toUpperCase();
+    x.gap = /^(?:~|\.{2,})/.test(t);
+    words.push(x);
+  });
+  var real = words.filter(function(x){ return x.w; }), last = real[real.length - 1];
+  if(!words.length) return "";
+  /* 「계속 ~하다」의 '~하다', 「~할 자격이 있다」의 '~할' 도 빈자리다 (10).
+     다만 남는 말이 '하다·있다' 뿐이면 뜻이 없어지므로 그대로 둔다 — 「~해야 한다」에 '한다' */
+  real.forEach(function(x){ x.fill = x.gap && G_FILL.test(x.w); });
+  var left = real.filter(function(x){ return !x.fill; }), rest = left.map(function(x){ return x.w; }).join("");
+  var thin = !rest || (!G_SET.thin && G_THIN.test(rest));
+  if(thin){
+    real.forEach(function(x){ x.fill = false; });
+    words.forEach(function(x){ if(x.slot && /^(?:도|만|조차|마저|만큼)/.test(x.jo)) x.need = true; });   /* ~도 ~도 아니다 */
+  }
+  else if(!G_SET.thin && left.length === 1 && G_GRADE.test(rest)) words.forEach(function(x){ if(x.slot && /^보다/.test(x.jo)) x.need = true; });
+  var letters = words.filter(function(x){ return x.slot && x.L; }).length;
+  var J = "(?:" + G_JOSA + ")", src = "";
+  u.forEach(function(x, k){
+    var nx = u[k + 1], glued = nx && nx.g, c;
+    if(x.p !== undefined){
+      c = x.p.replace(/['"“”‘’?!]/g, "").replace(/[~.\-=:]/g, " ");
+      if(x.g || (glued && !/[\s,·\/]/.test(c.trim()))){          /* 접근(성), 계획(된 일) — 통째로 넣거나 빼거나 */
+        c = c.split(/[,;·\/]/).map(function(z){ return gEsc(z.replace(/[^가-힣0-9]/g, "")); }).filter(Boolean);
+        if(c.length) src += "(?:" + c.join("|") + ")?";
+        return;
+      }
+      var w = c.split(/[\s,;·\/]+/).filter(function(z){ return /[가-힣0-9]/.test(z); }).map(function(z){ return z.replace(/[A-Za-z]/g, ""); });
+      if(!w.length) return;
+      var bag = [];
+      w.forEach(function(z){
+        var m = z.match(G_TAIL), b = m && m[1] && m[2] !== "도" ? m[1] : z;
+        [z, b].forEach(function(q){ if(q && bag.indexOf(q) < 0) bag.push(q); });
+      });
+      bag.sort(function(a, b){ return b.length - a.length; });
+      src += "(?:[AB]?(?:" + bag.slice(0, 24).map(gEsc).join("|") + ")" + J + "?){0," + (w.length + 1) + "}";
+      return;
+    }
+    if(x.slot){
+      if(!real.length){ src += (x.L ? x.L + "?" : "") + gEsc(x.jo); return; }
+      if(x.need){ src += (x.L ? x.L + "?" : "") + gEsc(x.jo); return; }
+      if(noSlot) return;
+      /* 다른 조사는 학생 쪽에서 떼고 온다(gLoose). 여기서 아무 조사나 받으면
+         「~을 야기하다」에 '이야기하다', 「~에 속하다」에 '가속하다' 가 맞게 된다 */
+      /* A를 B로 — 을/를 이 붙은 쪽이 서로 바뀌면 뜻이 뒤집힌다. 나머지 조사는 달라도 된다 (9) */
+      if(x.L && letters > 1){
+        c = !x.jo ? "" : /^[을를]$/.test(x.jo) ? "[을를]" : "(?:" + G_JOSA.replace("을|를|", "") + "|이랑|랑|하고)";
+        src += "(?:" + x.L + (c ? c + "?" : "") + ")?" + (c ? "(?:" + (/^\[/.test(c) ? c : gClass(x.jo)) + ")?" : "");
+      }
+      else src += "(?:" + (x.L ? x.L + "?" : "") + (x.jo ? "(?:" + gClass(x.jo) + "|[을를])" : "") + ")?";
+      return;
+    }
+    if(!x.w) return;
+    if(x.fill){ src += "(?:" + gOpt(x.w) + (x === real[real.length - 1] ? "" : J + "?") + ")?"; return; }
+    if(G_ALLJ.test(x.w) && x.g && x !== last){ src += J + "?"; return; }
+    if(x.gap && /^(?:않|아니|아닌|없)/.test(x.w)) src += "(?:하지|지)?";
+    if(x.gap && /^(?:하|되)기$/.test(x.w)){ src += "(?:하|되)기"; return; }
+    if(/^[A-Za-z]{2,}$/.test(x.w)){ src += real.length > 1 ? "(?:" + gEsc(x.w.toUpperCase()) + ")?" : gEsc(x.w.toUpperCase()); return; }
+    if(x === last){ src += glued && u.slice(k + 1).some(function(z){ return z.t !== undefined && !z.slot; }) ? gOpt(x.w) : gEnd(x.w); return; }
+    if(glued){ src += gOpt(x.w); return; }
+    if(x.w === "수도"){ src += "수도"; return; }
+    var mm = x.w.match(G_TAIL);
+    if(mm && mm[1] && !/(?:하|되|있|없|않|시키|같|받|주|좋|많|적|깊|높|넓)[은는을]$/.test(x.w)) src += gOpt(mm[1]) + (tight ? "(?:" + gClass(mm[2]) + ")?" : J + "?");
+    else src += gOpt(x.w) + J + "?";
+  });
+  return src;
+}
+
+/* 오타를 견줄 때 쓰는, 괄호와 앞자리를 뺀 글자 */
+function gBare(t){ return t.replace(/[^가-힣0-9]/g, ""); }
+function gCut(alt){
+  return alt.replace(/\([^()]*\)/g, " ").replace(/\u0001/g, "").split(/\s+/).filter(function(t){
+    var m = t.match(G_TAIL); return !(t.match(G_SLOT) || (m && G_SLOT.test(m[1])));
+  }).map(gBare).filter(Boolean);
+}
+function gPlain(alt){ return gCut(alt).join(""); }
+
+/* 「기꺼이 ~하다」「키가 ~인」에서 풀이말 자리를 빼고 남는 말. 그 말이 다른 단어의 뜻이면
+   (기꺼이 willingly, 키 height) 그것만 써서는 맞지 않다 (38) */
+function gRest(alt){
+  var t = alt.replace(/\([^()]*\)/g, " ").replace(/\u0001/g, "").split(/\s+/).filter(Boolean), n = t.length, m;
+  if(n < 2 || !(m = t[n - 1].match(/^(?:~|\.{2,})+([가-힣]+)$/)) || !G_FILL.test(m[1])) return "";
+  return t.slice(0, n - 1).filter(function(x){ var y = x.match(G_TAIL); return !(x.match(G_SLOT) || (y && G_SLOT.test(y[1])) || /^(?:~|\.{2,})/.test(x)); }).map(gBare).join("");
+}
+var G_CACHE = Object.create(null), G_CN = 0;
+function gRead(p){
+  if(G_CACHE[p]) return G_CACHE[p];
+  if(G_CN++ > 4000){ G_CACHE = Object.create(null); G_CN = 0; }
+  var r = {raw: [], tig: [], sho: [], fol: [], plain: [], seg: [], core: [], rest: [], full: [], src: gBare(String(p))};
+  gAlts(p).forEach(function(a){
+    var s = gSource(a); if(!s) return;
+    var two = (a.match(/(?:^|[\s(])[A-Z](?=[가-힣\s()]|$)/g) || []).length > 1;
+    var t = gSource(gShort(a));
+    r.raw.push({re: new RegExp("^" + s + "$"), two: two});
+    r.tig.push({re: new RegExp("^" + gSource(a, false, true) + "$"), two: two});
+    if(t !== s || gShort(a) !== a) r.sho.push({re: new RegExp("^" + t + "$"), two: two});
+    else r.sho.push(r.raw[r.raw.length - 1]);
+    G_FOLDING = true;
+    r.fol.push({re: new RegExp("^" + gFold(gSource(gShort(a), true)) + "$"), two: two});
+    G_FOLDING = false;
+    var q = gPlain(a); if(q && r.plain.indexOf(q) < 0){ r.plain.push(q); r.seg.push(gCut(a)); r.core.push(q.length); }
+    var b = a.replace(/[()]/g, " "), f = b.split(/\s+/).join("").replace(/[^가-힣0-9]/g, "");
+    if(f && r.plain.indexOf(f) < 0){ r.plain.push(f); r.seg.push(b.split(/\s+/).map(gBare).filter(Boolean)); r.core.push(q ? q.length : f.length); }
+    if((f = gRest(a)) && r.rest.indexOf(f) < 0) r.rest.push(f);
+
+  });
+  /* 같은 뜻인지 견줄 때(52·53)는 적힌 그대로만 쓴다. 「(상을) 받다」는 「받다」가 아니고,
+     nothing 「아무것도 ~않다」는 anything 「아무것도」가 아니다 */
+  gAlts(p, true).forEach(function(a){
+    var f = gPlain(a.replace(/[()]/g, " ")); if(/(?:~|\.{2,}).*(?:않|없|아니|아닌)/.test(a) && !/(?:않|없|아니|아닌)/.test(f)) f += "않";
+    if(f && r.full.indexOf(f) < 0) r.full.push(f);
+  });
+  return (G_CACHE[p] = r);
+}
+
+/* ===== 한글 : 학생 답과 견준다 ===== */
+var G_INT = /(?:매우|아주|몹시|무척|굉장히|대단히|정말로|정말|진짜|엄청나게|엄청)/;
+/* 학생 글자에서 한글·숫자·로마자만 남긴다. 부호는 무엇이 붙어도 보지 않는다 */
+function gMine(s, drop){
+  s = String(s || "");
+  if(drop) s = s.replace(/\([^()]*\)|\[[^\[\]]*\]|[〈<][^〉>]*[〉>]|^\s*\+\s*절\s*:/g, " ");
+  return s.replace(/[^가-힣\u3131-\u318E0-9A-Za-z]/g, "").toUpperCase();
+}
+/* 따로 떨어진 조사(~를, 에)와 A·B 를 뗀 꼴 (9·10). 붙여 쓴 것은 손대지 않는다 */
+function gLoose(p){
+  var t = String(p).replace(/[()\[\]]/g, " ").split(/\s+/).filter(Boolean), n = t.length, end = /다$/.test(t[n - 1] || ""), cut = false;
+  t = t.filter(function(x, k){
+    var y = x.replace(/^(?:~|\.{2,}|…)+/, ""), hung = y !== x;
+    if(!y) return false;
+    if(hung && G_JX.test(y)) return false;
+    if(hung && G_FILL.test(y)){ cut = true; return false; }
+    if(hung) return true;
+    if(!G_ALLJ.test(y) || k === n - 1) return true;                  /* 「앞을 보다」의 보다 */
+    return !(/^(?:을|를|에|에게|와|과|의|로|으로|에서|부터|까지|처럼|보다)$/.test(y) || (end && /^(?:이|가|은|는|도)$/.test(y)));
+  }).map(function(x){
+    var m = x.match(/^(?:~|\.{2,}|…)+(.*)$/), q; if(!m) return x;
+    q = m[1].match(new RegExp("^(?:" + G_JOSA + ")(?=[가-힣]{2,}$)")); return q ? m[1].slice(q[0].length) : m[1];
+  });
+  /* '~해야 한다' 에서 빈자리를 떼면 '한다' 만 남는다 — 그럴 때는 떼지 않는다 */
+  return t.length && !(cut && t.length === 1 && G_THIN.test(t[0])) ? t.join(" ") : "";
+}
+function gHit(list, s){
+  var bare = s.replace(/[A-Z]/g, ""), ab = /[A-Z]/.test(s), i;
+  for(i = 0; i < list.length; i++){
+    if(list[i].re.test(s)) return true;
+    if(ab && bare && !(list[i].two && /[AB]/.test(s)) && list[i].re.test(bare)) return true;
+  }
+  return false;
+}
+/* 단어장 전체에 실린 뜻 — 오타로 친 글자가 다른 뜻이 되는지 볼 때만 만든다 */
+var G_VOCA = null, G_TOK = Object.create(null), G_SEEN = Object.create(null), G_MAKE = null;
+/* 낱말표를 n 단어만큼 더 만든다. 만들던 데서 이어 간다 */
+function gVocaStep(n){
+  if(!G_MAKE) G_MAKE = {k: Object.keys(MEANINGS), i: 0, o: Object.create(null)};
+  var m = G_MAKE, end = Math.min(m.i + n, m.k.length);
+  for(; m.i < end; m.i++) gVocaPut(m.o, MEANINGS[m.k[m.i]], m.k[m.i]);
+  if(m.i >= m.k.length){ G_VOCA = m.o; G_MAKE = null; G_SEEN = null; }
+}
+function gVoca(){
+  if(G_VOCA) return G_VOCA;
+  if(!MEANINGS) return Object.create(null);
+  gVocaStep(Infinity);
+  return G_VOCA;
+}
+/* "#" 자리에는 단어장에 없지만 흔히 쓰는 낱말이 들어 있다 — 「구체적으로」에 '주체적으로' */
+function gVocaPut(o, list, key){
+  if(key === "#k") return;                                   /* 품사 표시 (85) */
+  if(key === "#"){ list.forEach(function(t){ G_TOK[t] = 1; }); return; }
+  list.forEach(function(p){
+    if(G_SEEN[p]) return;                                    /* 같은 뜻이 여러 단어에 실려 있다 */
+    G_SEEN[p] = 1;
+    if(!/[\[〈<=]/.test(p)){ var q = gPlain(p); if(q) o[q] = 1; }
+    p.split(/[\s()\[\]\/·.~]+/).forEach(function(t){
+      var b = gBare(t), m;
+      if(!b || G_TOK[b] === 1) return;
+      G_TOK[b] = 1;
+      if((m = b.match(G_JOSAT)) && m[1].length > 1 && !G_TOK[m[1]]) G_TOK[m[1]] = 2;
+      if((m = gBase(b)) && !G_TOK[m]) G_TOK[m] = 2;
     });
   });
-  return res;
 }
-
-/* 영어쓰기는 스펠링 자체를 묻는 것이므로 오타를 봐주지 않는다.
-   철자가 한 글자라도 다르면 틀린 것으로 처리한다.
-   대소문자와 to·물결·하이픈 같은 표기 차이만 맞춰 준다.
-
-   pool 은 이번 범위에 든 단어들의 '영어 → 뜻' 목록이다.
-   한 문제의 뜻이 범위 안 여러 단어에 똑같이 붙어 있을 때
-   (모의고사 단어장은 유의어마다 같은 뜻을 적어 둔다 — 측면: aspect/facet/side)
-   학생은 셋 중 무엇을 묻는지 알 수 없으므로, 화면에 뜬 뜻과 같은 뜻을 가진
-   범위 안의 단어는 모두 정답으로 본다. */
-function sameEn(mine, right, pool, askedKo){
-  var a = normEnAns(mine);
-  if(!a) return {ok: false};
-  var a2 = bareEn(a);
-  var oks = enForms(right);
-  if(oks.indexOf(a) >= 0 || oks.indexOf(a2) >= 0) return {ok: true};
-  if(pool && askedKo){
-    var kos = pool[a2] || pool[a];
-    if(kos && kos.length && kos.indexOf(askedKo) >= 0)
-      return {ok: true, same: true};
+/* 활용한 말의 으뜸꼴. 좁은·좁게 → 좁다, 느린 → 느리다 */
+/* 여러 낱말로 된 뜻에서, 바뀐 낱말 가운데 다른 말이 된 것이 있는가 */
+function gOtherAny(a, b, seg){
+  if(a.length !== b.length) return false;
+  var s = 0;
+  return seg.some(function(t){
+    var u = a.substr(s, t.length); s += t.length;
+    return u !== t && gOther(u, t, [t]);
+  });
+}
+var G_JOSAT = /^(.+?)(?:에서|에게|으로|까지|부터|처럼|을|를|이|가|은|는|에|의|로|와|과|도)$/;
+function gBase(t){
+  var m = t.match(/^(.+)(?:은|는|던|게|고|기|지|음)$/), p;
+  if(m) return m[1] + "다";
+  p = gSyl(t.slice(-1));
+  return p && (p[2] === 4 || p[2] === 8 || p[2] === 16) ? t.slice(0, -1) + String.fromCharCode(44032 + p[0] * 588 + p[1] * 28) + "다" : "";
+}
+function gWord(t, was){
+  var m, b;
+  if(G_TOK[t] === 1 || (G_TOK[t] && /다$/.test(t))) return true;
+  /* 정답에도 같은 조사가 있을 때만 조사를 떼고 본다. 지우개 → 지우가 는 '지우 + 가' 가 아니라 오타다 */
+  if((m = t.match(G_JOSAT)) && (!was || was.slice(m[1].length - t.length) === t.slice(m[1].length)) && (m[1].length > 1 ? G_TOK[m[1]] : G_TOK[m[1]] === 1)) return true;
+  if((m = t.match(/^(.{2,}?)(?:적으로|적인|적|하다|하는|한|하게|하기|함|되다|되는|된|됨|시키다|시키는|스럽게|스러운)$/)) && G_TOK[m[1]] === 1) return true;
+  return !!((b = gBase(t)) && G_TOK[b] === 1);
+}
+/* 오타로 바뀐 낱말이 다른 말이 됐는지 (40). 「위로 올라가다」에 '뒤로 올라가다'.
+   않는/않은처럼 말끝만 다른 것(42)과 조사만 다른 것(9)은 같은 말이다 */
+function gOther(a, b, seg){
+  var l = 0, i, s = 0, n = Math.min(a.length, b.length), t, u, x, y;
+  while(l < n && a.charAt(l) === b.charAt(l)) l++;
+  for(i = 0; i < seg.length - 1 && s + seg[i].length <= l; i++) s += seg[i].length;
+  t = seg[i] || b; u = a.substr(s, t.length + a.length - b.length);
+  t = t.replace(/[0-9]/g, ""); u = u.replace(/[0-9]/g, "");             /* 3배가/3개가 */
+  if(!u || u === t || !gWord(u, t)) return false;
+  if(G_ALLJ.test(t) && G_ALLJ.test(u)) return false;
+  x = gBase(t); y = gBase(u);
+  return !(x && x === y && !/^[바수]다$/.test(x) && (G_TOK[x] === 1 || /(?:하|되|있|없|않|시키)다$/.test(x)));
+}
+/* 느린 폰에서는 한꺼번에 만들면 1초쯤 멈춘다. 범위를 고르는 동안 조금씩 만들어 둔다 */
+function gVocaWarm(){
+  if(G_VOCA || !MEANINGS) return;
+  gVocaStep(200);
+  if(!G_VOCA) setTimeout(gVocaWarm, 10);
+}
+/* 흔히 헷갈리는 맞춤법인데 틀리게 쓰면 다른 낱말이 되는 짝 — 22 와 40 이 부딪친다 */
+var G_CONF = [["대개","대게"],["들르다","들리다"],["개발","계발"],["실재","실제"],["실재적","실제적"],["뒤처지다","뒤쳐지다"],["띠다","띄다"]];
+function gIsHomo(a, b){
+  var all = G_SET.conf ? G_HOMO : G_HOMO.concat(G_CONF);
+  function pair(x, y){
+    for(var i = 0; i < all.length; i++) if(all[i].indexOf(x) >= 0 && all[i].indexOf(y) >= 0) return true;
+    return false;
   }
-  /* 띄어쓰기·붙임표만 다른 경우는 맞다고 하지 않는다 —
-     work out(운동하다)과 workout(운동), every day(매일)와 everyday(일상의)처럼
-     붙여 쓰면 다른 낱말이 되는 짝이 이 단어장들에 79쌍 들어 있다.
-     대신 무엇이 어긋났는지는 알려 준다 */
-  var bare = function(s){ return String(s || "").toLowerCase().replace(/[\s\-]/g, ""); };
-  if(bare(a) && bare(a) === bare(right)) return {ok: false, space: true};
-  return {ok: false};
+  if(pair(a, b)) return true;
+  /* 읽는/익는, 화재의/화제의 — 뒤에 붙은 말이 같으면 떼고 본다 */
+  var m = a.match(/^(.+?)(하다|한다|하는|한|함|하게|되다|된다|되는|된|시키다|적인|적|의|에|는|은|을|기|게|고|음)$/);
+  if(!m || b.slice(-m[2].length) !== m[2]) return false;
+  var y = b.slice(0, -m[2].length);
+  return pair(m[1], y) || pair(m[1] + "다", y + "다");
+}
+/* 끝 받침이 뜻을 바꾸는 말인가. 하다·한·함·는·은 처럼 말끝이 있는 말만 그렇다.
+   백화점·유니폼·도서관은 이름이라 끝 받침이 달라도 그냥 오타다 */
+function gInflects(b){
+  var x = gBase(b);
+  return /(?:다|한|할|된|될|됨|운|움|은|는|던|난|른|큰|쁜|픈|킨|친|힌|[어아여려겨혀켜쳐]진)$/.test(b) || (/함$/.test(b) && !G_BOX.test(b)) || !!(x && G_TOK[x] === 1);
+}
+/* 말끝의 받침만 바꾼 것은 오타가 아니라 다른 말끝이다 — 만족스러운/만족스러움 */
+function gEndSwap(a, b, seg){
+  if(!gInflects(seg[seg.length - 1] || b)) return false;
+  if(/.다$/.test(a) && /.다$/.test(b)){ a = a.slice(0, -1); b = b.slice(0, -1); }     /* 하다/한다 */
+  if(a.slice(0, -1) !== b.slice(0, -1)) return false;
+  var x = gSyl(a.slice(-1)), y = gSyl(b.slice(-1)), ok = {0:1, 4:1, 8:1, 16:1, 17:1, 20:1};
+  return !!(x && y && x[0] === y[0] && x[1] === y[1] && ok[x[2]] && ok[y[2]]);
+}
+function gThinned(s, rest){
+  return rest.some(function(x){
+    var y = x.match(G_JOSAT), a = y ? y[1] : x, m = s.match(G_JOSAT);
+    return (s === x || s === a || (m && m[1] === a)) && (gVoca()[x] || gVoca()[a] || gVoca()[s]);
+  });
+}
+/* 뜻 하나 : 맞으면 {ok, typo, spell}, 아니면 null */
+function gOne(s, reads){
+  var i, j, lone = LONE_JAMO.test(s); LONE_JAMO.lastIndex = 0;
+  if(!s) return null;
+  if(G_SET.rest) reads = reads.filter(function(x){ return !gThinned(s, x.rest); });
+  for(i = 0; i < reads.length; i++) if(gHit(reads[i].tig, s)) return {ok: true};
+  /* 조사가 바뀐 답(9). 눈이 보이지 않는(blind)/눈에 보이지 않는(invisible)처럼
+     바꾼 말이 다른 단어의 뜻으로 실려 있으면 그 단어를 쓴 것이다 */
+  for(i = 0; i < reads.length; i++) if(gHit(reads[i].raw, s)) return gVoca()[s] ? null : {ok: true};
+  var t = gShort(s);
+  for(i = 0; i < reads.length; i++) if(gHit(reads[i].sho, t)) return {ok: true};
+  if(G_INT.test(s)){
+    var cut = s.replace(G_INT, "");
+    for(i = 0; cut && i < reads.length; i++) if(gHit(reads[i].raw, cut)) return {ok: true};
+  }
+  var han = s.replace(/[A-Z]/g, "");
+  if(!han) return null;
+  var fs = gSpells(t).map(gFold);
+  for(i = 0; i < reads.length; i++) if(fs.some(function(f){ return gHit(reads[i].fol, f); })){
+    if(!G_SET.homo) for(j = 0; j < reads[i].plain.length; j++)
+      if(gIsHomo(han, reads[i].plain[j]) || (!G_SET.phr && reads[i].seg[j].length > 1 && gOtherAny(han, reads[i].plain[j], reads[i].seg[j]))) return null;
+    return {ok: true, typo: true};
+  }
+  for(i = 0; i < reads.length; i++) for(j = 0; j < reads[i].plain.length; j++)
+    if(G_SET.spl && gSiot(han, reads[i].plain[j]) && !gVoca()[han]) return {ok: true, typo: true};
+  var keys = gKeys(han), joined = lone ? joinJamo(han) : "";
+  for(i = 0; i < reads.length; i++) for(j = 0; j < reads[i].plain.length; j++){
+    var p = reads[i].plain[j];
+    if(joined && joined === p) return {ok: true, typo: true};
+    if(reads[i].core[j] < 3) continue;
+    if(Math.abs(p.length - han.length) > 1) continue;
+    /* 세 글자·네 글자는 바로 옆 글쇠를 누른 것과, 글자가 덜 붙어 남은 것(제공ㅎ다)만 */
+    if(reads[i].core[j] < 5 && !lone && !gNextKey(keys, gKeys(p))) continue;
+    if(/[0-9]/.test(p + han) && p.replace(/[^0-9]/g, "") !== han.replace(/[^0-9]/g, "")) continue;
+    if(!gOneKey(keys, gKeys(p)) || gEndSwap(han, p, reads[i].seg[j])) continue;
+    if(gVoca()[han] || gOther(han, p, reads[i].seg[j])) continue;
+    return {ok: true, typo: true};
+  }
+  return null;
 }
 
-/* ===== 한글 ===== */
+/* 문장째 든 항목 (34) */
+function isSentence(en){
+  var e = String(en || "").trim();
+  return /^[A-Z"“]/.test(e) && /[.?!]["”]?$/.test(e) && !/~|\.\.\.|…/.test(e)
+    && (e.split(/\s+/).length >= 3 || /^[A-Z][a-z]+ [a-z]+ed\.$/.test(e));                 /* You blushed. */
+}
 
-/* 조합되지 않고 남은 자모 (ㄱ~ㅎ, ㅏ~ㅣ) */
-var LONE_JAMO = /[\u3131-\u318E]/g;
+/* 학생이 괄호에 넣은 말 — 책에 있는 말이거나, 그것도 맞는 뜻이거나, 품사 표시일 때만 괜찮다.
+   「제공하다(먹다)」는 두 뜻을 섞어 쓴 것이다 (16·36) */
+function gAside(p, reads){
+  return (p.match(/\([^()]*\)?|\[[^\[\]]*\]?|[〈<][^〉>]*[〉>]?/g) || []).every(function(x){
+    var c = gBare(x);
+    return !c || /^(?:명사|동사|형용사|부사|전치사|접속사|대명사|명|동|형|부|전|접)$/.test(c) || !!gOne(c, reads)
+      || reads.some(function(r){ return r.src.indexOf(c) >= 0; });
+  });
+}
+/* 복잡하고 정교한 → 복잡한 + 정교한. 둘 다 맞는 뜻이어야 한다 */
+function gAnd(p, reads){
+  var m = String(p).match(/^(.*[가-힣])고\s+(.+)$/), l, k, a;
+  if(!m || !gOne(gMine(m[2]), reads)) return null;
+  a = gMine(m[1]); l = gSyl(a.slice(-1)); k = [a + "다", a + "는", a + "은"];
+  if(l && !l[2]) k.push(a.slice(0, -1) + String.fromCharCode(a.charCodeAt(a.length - 1) + 4));
+  return k.some(function(x){ var r = gOne(x, reads); return r && !r.typo; }) ? {ok: true} : null;
+}
+function gAll(mine, reads){
+  var parts = gPieces(mine, true), tag = {ok: true}, bad = false;
+  if(!parts.length) return null;
+  parts.forEach(function(p){
+    if(bad) return;
+    var r = gOne(gMine(p), reads) || (/[(\[〈<+]/.test(p) && gAside(p, reads) ? gOne(gMine(p, true), reads) : null), q;
+    if(!r && !/[AB]/.test(p) && gAside(p, reads) && (q = gLoose(p)) && q !== p) r = gOne(gMine(q), reads);
+    if(!r && G_SET.eul && (q = p.replace(/([가-힣])(?:을|를|이|가)(?=\s)/g, "$1")) !== p) r = gOne(gMine(q), reads);
+    if(!r && G_SET.hago) r = gAnd(p, reads);
+    if(!r) bad = true; else if(r.typo) tag.typo = true;
+  });
+  if(!bad) return tag;
+  /* 쉼표 없이 이어 쓴 것 — 「간단한 식사, 간식」에 '간식 간단한 식사'.
+     띄어 쓴 자리에서만 끊어 보고, 붙여 썼으면 글자마다 끊어 본다 */
+  var toks = String(mine).split(/[\s,;\/·]+/).map(function(x){ return gMine(x); }).filter(Boolean);
+  var each = toks.length === 1;
+  if(each) toks = toks[0].split("");
+  if(toks.length > 40) return null;
+  var ok = [true], i, j;
+  for(i = 1; i <= toks.length; i++){
+    for(j = i - 1; j >= 0 && !ok[i]; j--){
+      if(!ok[j] || (each && i - j < 2)) continue;
+      var s = toks.slice(j, i).join(""), k;
+      for(k = 0; k < reads.length; k++)
+        if((!G_SET.rest || !gThinned(s, reads[k].rest)) && (gHit(reads[k].tig, s) || ((gHit(reads[k].raw, s) || gHit(reads[k].sho, gShort(s))) && !gVoca()[s]))){ ok[i] = true; break; }
+    }
+  }
+  return ok[toks.length] ? {ok: true} : null;
+}
 
-/* \uC885\uC131\uC73C\uB85C \uC4F8 \uC218 \uC788\uB294 \uC790\uC74C\uC744 \uD55C\uAE00 \uC870\uD569 \uC21C\uC11C\uB300\uB85C */
+/* A 와 B 를 맞바꿔 쓴 답 — 「A가 B하는 것을 막다」에 'B가 A하는 것을 막다'. A와 B 처럼 나란한 것은 바꿔도 같다 */
+function gSwapped(mine, right){
+  function nx(s, c){ var m = String(s).match(new RegExp("(?:^|[^A-Za-z])" + c + "\\s?([가-힣])", "i")); return m ? m[1] : ""; }
+  var a = nx(mine, "A"), b = nx(mine, "B"); if(!a || !b || a === b || /[와과나랑]/.test(a + b)) return false;
+  return gPieces(right).some(function(p){ return nx(p, "A") === b && nx(p, "B") === a; });
+}
+function gTwo(r){ return r.raw.some(function(x){ return x.two; }); }
+/* 원장님이 낱말 하나하나 정한 답. 단어 → [답…]. 그 단어에서만 쓴다 (data/also.json)
+     "수염"        이 답도 정답 (77~81)
+     "!응원하다"   다른 책에 실려 있어도 틀림 (82, 61). 지금 고른 책에 그 뜻이 있으면 맞다 */
+var ALSO = null;
+function gAlso(en, no){
+  var out = [], has = Object.prototype.hasOwnProperty;
+  if(ALSO && en) enForms(en).forEach(function(k){
+    if(has.call(ALSO, k)) ALSO[k].forEach(function(p){
+      if((p.charAt(0) === "!") !== !!no) return;
+      if(no) p = p.slice(1);
+      if(out.indexOf(p) < 0) out.push(p);
+    });
+  });
+  return out;
+}
+/* 다른 책의 뜻 가운데 원장님이 틀리다고 정한 것을 뺀다 */
+function gAllowed(en, others){
+  var no = gAlso(en, true), mine = others.book || [];
+  return no.length ? others.filter(function(p){ return mine.indexOf(p) >= 0 || no.indexOf(gPlain(p)) < 0; }) : others;
+}
+/* 「설명(하다)」「경주[경쟁]하다」처럼 둘을 한데 적은 뜻. 뜻 모음에는 나눠 넣는다 */
+function gBoth(p){
+  if(/\[/.test(p)) return gAlts(p, true);
+  var m = String(p).match(/^(.*[가-힣])\(((?:하다|되다|하기|함|됨|한|된|하는|되는|보다)(?:\s*,\s*(?:하다|되다|보다|하는|되는))*)\)$/);
+  return m ? [m[1]].concat(m[2].split(/\s*,\s*/).map(function(x){ return m[1] + x; })) : [p];
+}
+/* 이 책의 뜻과 품사까지 다른 뜻 (85). mean 「못된」에 '의미하다', account 「계좌」에 '설명하다'.
+   같은 말에서 나온 것(훼손하다/훼손)은 맞고(37), 어느 쪽이든 품사를 모르면 맞게 둔다.
+   품사는 뜻 모음을 만들 때 매겨 "#k" 에 적어 둔다. 뜻 차례대로 "va nb D ?" —
+   첫 글자가 품사(v 동사 a 형용사 n 명사 d 부사, D 뜻이 아주 다른 부사, ? 모름), 뒤가 뿌리 묶음 */
+var G_APART = {v: "andD", a: "vnD", n: "vaD", d: "v", D: "van"};
+function gApart(en, own, others){
+  var has = Object.prototype.hasOwnProperty, K = MEANINGS && has.call(MEANINGS, "#k") ? MEANINGS["#k"] : null, keys;
+  if(!K || G_SET.far || !own.length) return [];
+  keys = enForms(en || "").filter(function(k){ return has.call(K, k) && has.call(MEANINGS, k); })
+    .map(function(k){ return {ko: MEANINGS[k], tag: K[k].split(" ")}; });
+  if(!keys.length) return [];
+  own = own.reduce(function(a, p){ return a.concat(gBoth(p)); }, []);
+  return others.filter(function(p){
+    return own.every(function(q){
+      var far = false, same = false;
+      keys.forEach(function(x){
+        var a = x.ko.indexOf(p), b = x.ko.indexOf(q);
+        if(a < 0 || b < 0) return;
+        a = x.tag[a]; b = x.tag[b];
+        if((G_APART[a.charAt(0)] || "").indexOf(b.charAt(0)) >= 0 &&
+           !a.slice(1).split("").some(function(c){ return b.indexOf(c, 1) > 0; })) far = true; else same = true;
+      });
+      return far && !same;
+    });
+  });
+}
+/* 최종 판정. others 는 같은 영어에 다른 단어장·다른 DAY 가 적은 뜻. others.book 은 그 가운데 지금 이 책에 있는 것 */
+function sameKo(mine, right, others, en, taken){
+  var r = koJudge(mine, right, others, en);
+  /* 말끝·매우·빈자리를 봐준 답이, 같은 시험 범위에 있는 다른 단어의 뜻 그대로일 때 (61) */
+  if(r.ok && G_SET.near && taken && !isSentence(en)){
+    var own = gPieces(right).concat(others ? gAllowed(en, others) : [], gAlso(en)).map(gPlain);
+    if(gPieces(mine, true).some(function(p){ var q = gPlain(p); return q && own.indexOf(q) < 0 && taken(q); })) return {ok: false, near: true};
+  }
+  return r;
+}
+function koJudge(mine, right, others, en){
+  if(isSentence(en)){
+    var flat = function(s){ return String(s || "").replace(/\([^()가-힣]*\)/g, "").replace(/[^가-힣0-9A-Za-z]/g, "").toLowerCase(); };   /* (= Your face …) 는 빼고 */
+    return {ok: !!flat(mine) && flat(mine) === flat(right)};
+  }
+  if(gSwapped(mine, right)) return {ok: false};
+  var mineReads = gPieces(right).map(gRead), more = null;
+  var r = gAll(mine, mineReads);
+  if(r) return r;
+  if(gMine(mine) && gMine(mine) === gMine(right)) return {ok: true};
+  var also = gAlso(en), far = [];
+  if((others && others.length) || also.length){
+    others = others || [];
+    far = gApart(en, gPieces(right).concat(others.book || []), others);
+    more = mineReads.concat(gAllowed(en, others).filter(function(p){ return far.indexOf(p) < 0; }).concat(also).map(gRead));
+    if(/(?:^|[^a-z])a(?![a-z])/i.test(mine) && /(?:^|[^a-z])b(?![a-z])/i.test(mine) && mineReads.some(gTwo)) more = more.filter(gTwo);
+    r = gAll(mine, more);
+    if(r){ r.alt = true; return r; }
+  }
+  /* 틀린 까닭 — 맞는 뜻에 틀린 뜻을 섞었으면(16·36) 그렇게 알려 준다. 안 그러면 맞게 썼는데 왜 틀렸는지 모른다 */
+  var ps = gPieces(mine, true);
+  if(ps.length > 1 && ps.some(function(p){ return gAll(p, more || mineReads); })) return {ok: false, mix: true};
+  /* 이 단어의 뜻이기는 한데 이 책의 뜻과 품사까지 다르다 — 까닭을 알려 준다 (85) */
+  if(far.length && gAll(mine, mineReads.concat(others.map(gRead)))) return {ok: false, far: true};
+  /* 말끝만 다르면 그렇게 알려 준다 */
+  var a = gMine(mine).replace(/[^가-힣]/g, ""), why = {ok: false};
+  mineReads.forEach(function(x){ x.plain.forEach(function(b){
+    if(a.length < 2 || koStem(a).length < 2 || koStem(a) !== koStem(b)) return;
+    var va = koVoice(a), vb = koVoice(b);
+    if(va === vb) why.pos = true; else if(va !== "PASS" && vb !== "PASS") why.caus = true; else why.voice = true;
+  }); });
+  if(why.voice || why.caus) why.pos = false;
+  return why;
+}
+/* 뜻 칸에 한/영을 안 바꾸고 친 것 (23). 뜻이 SNS·PC 처럼 로마자면 아니다 */
+function latinOnly(mine, right, others){
+  if(!/[A-Za-z]/.test(mine) || /[가-힣ㄱ-ㆎ0-9]/.test(mine)) return false;
+  return !sameKo(mine, right, others).ok;
+}
+
+/* 안 붙은 자모를 앞 글자에 붙여 본다 */
 var JONG = ["", "\u3131","\u3132","\u3133","\u3134","\u3135","\u3136","\u3137",
             "\u3139","\u313A","\u313B","\u313C","\u313D","\u313E","\u313F",
             "\u3140","\u3141","\u3142","\u3144","\u3145","\u3146","\u3147",
@@ -2495,149 +3302,7 @@ function joinJamo(s){
   }
   return out;
 }
-
-/* 뜻 하나를 정리 — 기호·품사표기·영문 제거, 자모는 남긴다 */
-function cleanKo(v){
-  return String(v || "")
-    .replace(/\([^)]*\)/g, " ")
-    .replace(/\[[^\]]*\]/g, " ")
-    .replace(/[~\-–—…·\.'"'"]/g, " ")
-    /* 괄호를 떼고 남는 = 와 / 도 지운다. 안 지우면 "~을 고수하다(= cling to)"
-       가 "을고수하다=" 가 되어 학생이 쓴 "을 고수하다" 와 어긋난다 */
-    .replace(/[=\/+]/g, " ")
-    .replace(/[A-Za-z0-9]/g, " ")
-    .replace(/\s+/g, "")
-    .trim();
-}
-
-/* 뜻 하나에서 쓸 수 있는 형태들 — "~에 들어가다" 는 "들어가다" 로도 인정 */
-var POS_HEAD = /^(?:명|동|형|부|접|감|관|숙)(?=[가-힣]{2,})/;
-
-/* 괄호 안이 '~않다' 처럼 부정을 담고 있으면, 그 괄호를 떼어낸 형태는
-   뜻이 반대가 되므로 정답으로 치지 않는다.
-   "어디에도 (~않다)" 에 "어디에도" 만 써서 맞던 자리.
-   "(진전 없이) 막히다" 처럼 괄호가 꾸미는 말일 뿐인 경우는 그대로 인정한다 */
-var PAREN_NEG_G = /[(\[][^)\]]*~\s*[가-힣]*(?:않|없|못|아니)[^)\]]*[)\]]/g;
-
-/* posHead 가 참일 때만 앞에 붙은 품사표기를 떼어 본다.
-   이 짐작은 meanings.json 처럼 공백 없이 붙어 버린 뜻(동간신히해내다)을
-   살리려고 넣은 것인데, 학생이 쓴 답과 교재 뜻에까지 적용하니
-   "부정직한" 의 '부' 를 품사표기로 읽어 "정직한" 의 정답으로 처리했다.
-   반의어를 맞게 처리하는 것이라 그대로 둘 수 없다 */
-function koForms(raw, posHead){
-  var src = String(raw || "");
-  /* 부정이 든 괄호만 풀어 놓는다. 괄호째 지워지면 "어디에도 (~않다)" 가
-     "어디에도" 로 인정돼 뜻이 반대가 된다.
-     [부정문] 같은 쓰임 표시는 그대로 두어 평소처럼 지워지게 한다 */
-  src = src.replace(PAREN_NEG_G, function(m){ return " " + m.slice(1, -1) + " "; });
-  raw = src;
-  var out = [], base = cleanKo(raw);
-  function add(v){ if(v && v.length >= 1 && out.indexOf(v) < 0) out.push(v); }
-  add(base);
-
-  // 괄호를 떼지 않고 안의 말까지 적은 형태도 인정한다.
-  //   화면에 "접근(성)" 이라고 뜨면 학생은 "접근성" 이라고 쓴다.
-  //   예전에는 괄호 안을 지운 "접근" 만 정답이어서, 보이는 대로 쓰면 틀렸다.
-  //   "(소수) 민족의" → "소수민족의" 도 같은 경우.
-  add(cleanKo(String(raw || "").replace(/[()\[\]]/g, " ")));
-  /* 뜻이 숫자나 로마자인 낱말이 있다. 「하나, 1」 「20, 스물」 「소셜 미디어, SNS」.
-     cleanKo 가 영숫자를 지워서 그 조각이 빈 문자열이 되고, 학생이 1 이나 SNS 라고
-     쓰면 오답이 됐다. 영숫자를 남긴 형태도 같이 들고 간다 */
-  add(String(raw || "")
-        .replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ")
-        .replace(/[~\-–—…·.,;:'"'"\/=+()\[\]]/g, " ")
-        .replace(/\s+/g, "").trim());
-  /* 여기까지가 화면에 뜬 뜻 그대로다. 아래 길이 거르기에서 빼 둔다 */
-  var shown = out.length;
-
-  /* 앞 글자를 품사표기로 보고 떼어 내던 규칙은 없앴다.
-     단어장 84권에 구분자가 따라오는 진짜 품사표기는 0건이고,
-     그 여덟 글자로 시작하는 보통 낱말이 3,580건이다.
-     그래서 떼어 내면 뜻이 망가진다 —
-       부정확한 → 정확한, 감금하다 → 금하다, 명상하다 → 상하다,
-       접하다 → 하다, 숙이다 → 이다, 동영상 → 영상, 관심사 → 심사.
-     반의어가 정답 처리되고 맞는 답이 오답 처리되던 뿌리가 이것이었다.
-     사전(meanings.json)에 품사표기가 붙은 채 들어간 89건은
-     떼어 낸 형태를 데이터에 직접 넣어 두었으므로 잃는 것이 없다 */
-  // 물결과 그 뒤 조사를 떼어낸 형태.
-  //   단, 물결 뒤가 부정어면 떼지 않는다 — "더 이상 ~않은" 을
-  //   "더 이상" 으로 인정하면 뜻이 반대로 뒤집힌다.
-  var cut = String(raw || "").replace(/~\s*([가-힣]{0,2})\s*/g, function(m, tail){
-    return /않|없|못|아니/.test(tail) ? m : " ";
-  });
-  add(cleanKo(cut));
-  // 맨 앞 조사만 떼어낸 형태 ("에들어가다" → "들어가다")
-  if(base){
-    var m = base.match(/^(?:에서|에게|으로|부터|까지|에|을|를|로|와|과|의|가|이)(.+)$/);
-    if(m && m[1].length >= 2) add(m[1]);
-  }
-  /* 기호·숫자·물결을 떼다가 한 글자가 된 형태는 버린다 — "~때문에" 의 "에".
-     단 화면에 뜬 뜻 그대로(shown 앞쪽)는 버리지 않는다.
-     예전에는 길이로만 걸러서, 괄호가 붙은 한 글자 뜻이 전부 오답이 됐다 —
-       (길이가) 긴 → "긴",  (생물) 종 → "종",  (시간 단위의) 분 → "분",
-       (미국 호주의) 주 → "주",  (조리용) 불 → "불".
-     학생이 화면에 보이는 대로 써도 틀렸다고 나오던 자리다 */
-  var rawLen = String(raw || "").replace(/\s+/g, "").length;
-  if(rawLen > 1){
-    var keep = out.filter(function(v, i){ return i < shown || v.length >= 2; });
-    /* 걸러서 아무것도 안 남으면 그대로 둔다 — "10년" 처럼 숫자를 떼면
-       한 글자만 남는 뜻은 답할 방법이 없어진다 */
-    if(keep.length) out = keep;
-  }
-  return out;
-}
-
-/* 뜻이 여러 개면 쪼갠다 */
-function splitKo(v, posHead){
-  var t = String(v || "")
-    .replace(/^\s*(?:n|v|a|ad|adv|adj|prep|pron|conj|int|aux|pl|숙|명|동|형|부|전|접|대|감)\.\s*/i, " ")
-    .replace(/[①②③④⑤⑥⑦⑧⑨⑩]/g, ",")
-    /* 2026 개정판 교재는 뜻을 「1 … 2 …」로 나눠 적는다.
-       이 번호로 쪼개지 않으면 "자랑스러운 2 거만한" 이 한 덩어리가 되어
-       「거만한」이라고 바르게 쓴 답이 틀린 것이 된다.
-       숫자 뒤에 빈칸이 있을 때만 번호로 본다 — 「1세대」는 뜻이다 */
-    .replace(/(^|[\s,;/])([1-9])\s+/g, "$1,");
-  /* 괄호 안의 콤마·세미콜론·슬래시로는 자르지 않는다.
-     "~을 고수하다(= cling to / stick to)" 를 슬래시에서 자르면
-     "~을 고수하다(= cling to" 와 "stick to)" 로 갈라져,
-     학생이 무엇을 써도 맞지 않는 문제가 된다 */
-  var parts = [], buf = "", dep = 0, ch;
-  for(var i = 0; i < t.length; i++){
-    ch = t.charAt(i);
-    if(ch === "(" || ch === "[") dep++;
-    else if(ch === ")" || ch === "]"){ if(dep > 0) dep--; }
-    if(dep === 0 && (ch === "," || ch === ";" || ch === "/")){ parts.push(buf); buf = ""; continue; }
-    buf += ch;
-  }
-  parts.push(buf);
-  /* 대괄호 안의 한글은 교재가 적어 둔 '같은 뜻의 다른 말'이다.
-     「~을 줍다 [집어 들다]」에서 '집어 들다' 는 괄호와 함께 지워져
-     학생이 그렇게 써도 틀렸다고 나왔다 — 195곳이 그랬다.
-     [복수형:feet] 처럼 영어가 든 것은 뜻이 아니라 참고라 넣지 않는다 */
-  var extra = [];
-  parts.forEach(function(x){
-    (String(x).match(/\[([^\]]*)\]/g) || []).forEach(function(m){
-      var inner = m.slice(1, -1);
-      if(/[A-Za-z]/.test(inner)) return;
-      /* 조각 맨 앞의 대괄호는 뜻이 아니라 쓰임 표시다 —
-         「[장소] ...에서」의 '장소', 「[강조] 아주」의 '강조'.
-         이것까지 뜻으로 받으면 화면에 보이는 라벨을 베껴 써도 맞게 된다 */
-      if(String(x).replace(/^\s+/, "").indexOf(m) === 0) return;
-      if(/[가-힣]/.test(inner)) extra.push(inner);
-    });
-    /* 「기념[축하]하다」는 '기념하다' 또는 '축하하다' 다.
-       대괄호가 앞말에 붙어 있으면 그 앞말을 바꿔 끼운 말이다 */
-    var swap = String(x).replace(/([가-힣A-Za-z]+)\[([^\]]+)\]/g, function(mm, a, bb){ return bb; });
-    if(swap !== String(x)) extra.push(swap);
-  });
-  parts = parts.concat(extra);
-  var out = [];
-  parts.forEach(function(x){
-    koForms(x, posHead).forEach(function(f){ if(out.indexOf(f) < 0) out.push(f); });
-  });
-  return out;
-}
-
+/* 틀린 까닭을 알려 줄 때만 쓴다 */
 /* 조사 뒤에 붙은 보조사 '은/는' 은 관형형 어미가 아니다.
    "처음에는" 의 '는' 을 어미로 읽어 형용사로 잡은 탓에,
    originally 에 "처음에" 라고 써도 "품사가 다릅니다" 가 떴다.
@@ -2689,142 +3354,253 @@ function koStem(w){
   return s;
 }
 
-/* 정답 하나와 견준다 */
-function matchOne(mine, right){
-  var a = cleanKo(mine), b = cleanKo(right);
-  /* 뜻이 숫자나 로마자인 낱말이 있다 — 「하나, 1」의 1, 「20, 스물」의 20,
-     「소셜 미디어, SNS」의 SNS. cleanKo 가 영숫자를 지워 빈 문자열이
-     되는 바람에 학생이 1 이라고 써도 오답이었다. 워드마스터 초등 수사가
-     전부 여기에 해당한다. 빈 문자열이 될 때만 영숫자를 남겨 견준다 */
-  if(!a || !b){
-    var an = function(v){
-      return String(v || "").replace(/[^0-9A-Za-z가-힣]/g, "").toLowerCase();
-    };
-    var a2 = an(mine), b2 = an(right);
-    return (a2 && b2 && a2 === b2) ? {ok: true} : null;
+/* ===== 영어 ===== */
+var EN_ONES = "(?:ones|my|your|his|her|its|our|their)";
+var EN_SELF = "(?:oneself|myself|yourself|himself|herself|itself|ourselves|yourselves|themselves)";
+/* 대문자·마침표·아포스트로피·악센트는 보지 않고 붙임표는 띄어쓰기로 본다 */
+function normEnAns(v){
+  var s = String(v || "").toLowerCase();
+  if(s.normalize) s = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return s.replace(/[.'’‘`´]/g, "").replace(/[^a-z]/g, " ").replace(/\s+/g, " ").trim();
+}
+/* 단어장에 적힌 영어 하나를, 괄호·대괄호·빗금을 풀어 쓸 수 있는 꼴로 늘어놓는다 */
+var EN_PREP = /^(?:of|at|with|by|in|on|for|to|from|about|over|as)$/;
+function enAlts(en){
+  /* welcome interj. / paint v.() 의 품사 표시, be willing toV 의 붙은 V */
+  var s = String(en || "").replace(/\s(?:n|v|a|ad|adj|adv|prep|conj|pron|interj|int|aux|det)\.\s*(?:\(\s*\))?\s*$/, " ")
+    .replace(/\bto([A-Z])(?=\s|$)/g, "to $1").replace(/[가-힣]+/g, " ").replace(/\((?:\d|\s)*\)/g, " ").replace(/…/g, "...").replace(/\+/g, " ")
+    .replace(/([a-z])\s?\(\s*-?\s*(s|es)\s*\)/g, "$1($2)").replace(/^([a-z]+) \(the -s\)$/, "$1, the $1s");
+  if(isSentence(en)) return [s];
+  var work = [], hang = /[가-힣]/.test(en);
+  s.split(/\s=\s/).forEach(function(x){
+    /* bond, association / a lot of/lots of (32) */
+    var top = [], buf = "", dep = 0, i, ch;
+    for(i = 0; i < x.length; i++){
+      ch = x.charAt(i);
+      if(/[(\[]/.test(ch)) dep++; else if(/[)\]]/.test(ch) && dep) dep--;
+      if(!dep && ch === "," && !hang && !/~/.test(x)){ top.push(buf); buf = ""; continue; }
+      buf += ch;
+    }
+    top.push(buf);
+    top.forEach(function(y){
+      var m = y.replace(/[(\[][^)\]]*[)\]]/g, function(z){ return z.replace(/\//g, "\u0002"); });
+      if(m.indexOf("/") < 0){ work.push(y); return; }
+      var side = m.split("/");
+      if(side.length === 2 && /\s/.test(side[0].trim()) && /\s/.test(side[1].trim()) && !/~/.test(m)){
+        /* 양쪽이 다 두 낱말 이상이면 통째로 나란히 적은 것이다 */
+        side.forEach(function(z){ work.push(z.replace(/\u0002/g, "/")); }); return;
+      }
+      var t = m.match(/^(.*?)([A-Za-z'’\-]+)\s*\/\s*([A-Za-z'’\-]+)(.*)$/);
+      if(t){ work.push((t[1] + t[2] + t[4]).replace(/\u0002/g, "/")); work.push((t[1] + t[3] + t[4]).replace(/\u0002/g, "/")); }
+      else work.push(y);
+    });
+  });
+  var g = 0, grew = true;
+  while(g++ < 6 && grew){
+    var next = []; grew = false;
+    work.forEach(function(t){
+      var m = t.match(/^([\s\S]*?)(\S*)\[([^\]]*)\]([\s\S]*)$/);
+      if(m){                                                   /* depend on[upon] */
+        grew = true; next.push(m[1] + m[2] + m[4]);
+        m[3].split(/[\/,]/).forEach(function(z){ if(/[A-Za-z]/.test(z)) next.push(m[1] + z.trim() + m[4]); });
+        return;
+      }
+      m = t.match(/^([\s\S]*?)([A-Za-z'’\-]*)\(([^()]*)\)([A-Za-z]*)([\s\S]*)$/);
+      if(!m){ next.push(t); return; }
+      grew = true;
+      var pre = m[1], X = m[2], Y = m[3].trim(), Z = m[4], post = m[5];
+      next.push(pre + X + Z + post);                           /* 괄호를 뺀 꼴 */
+      if(/^=/.test(Y)){ Y.replace(/^=\s*/, "").split(/[,\/]/).forEach(function(z){ next.push(X ? pre + z.trim() + post : z.trim()); }); return; }
+      if(!X && !Z){                                            /* submit (to) · be (turn) green */
+        next.push(pre + Y + post);
+        if(/(?:^|\s)be\s$/.test(pre) && /^[a-z]+$/.test(Y) && !EN_BIT.test(Y)) next.push(pre.replace(/be\s$/, "") + Y + post);
+        return;
+      }
+      if(/^[a-z]$/i.test(Y) && /^[A-Z]$/.test(X)) return;      /* B(n) */
+      if(/-|\s/.test(Y)){ next.push(pre + X + " " + Y + " " + Z + post); return; }
+      var twin = !Z && X && (EN_PREP.test(X) && EN_PREP.test(Y) && !/^(?:into|onto|upon)$/.test(X + Y)
+          || (Y.length > 2 && Y.slice(0, 2).toLowerCase() === X.slice(0, 2).toLowerCase())
+          || (Y.length > 3 && X.length > 3 && Y.slice(-3) === X.slice(-3))
+          || (Y.length > 1 && X.length > 4 && Y.charAt(0) === X.charAt(0) && Y.length < X.length - 2));
+      next.push(twin ? pre + Y + post : pre + X + Y + Z + post);  /* judgment(judgement) · of(at) / judg(e)ment · turn (in)to */
+    });
+    work = next.slice(0, 64);
   }
+  return work;
+}
+/* 자리 표시 — A·B, V, v-ing, to 뒤의 do (30·31) */
+function enTokens(alt, en){
+  if(isSentence(en)) return normEnAns(alt).split(" ").filter(Boolean).map(function(t){ return {t: t}; });
+  var s = alt.replace(/~|\.{2,}/g, " ")
+    .replace(/(^|\s)(?:to\s+)(?:do|be)\s*$/, function(m){ return /\bbe\s*$/.test(m) ? m : m.replace(/do\s*$/, " \u0003DO"); })
+    .replace(/(^|\s)(?:[VvN]\s*-\s*|-\s*|[Vv])?ing(?=\s|$|\))/g, "$1\u0003ING")
+    .replace(/(^|\s)(?:doing)\s*$/, "$1\u0003DOING");
+  var out = [];
+  s.split(/\s+/).forEach(function(w){
+    if(!w) return;
+    if(w.charAt(0) === "\u0003"){ out.push({t: w.slice(1).toLowerCase(), o: true}); return; }
+    var bare = w.replace(/[^A-Za-z]/g, "");
+    if(/^[A-Z]$/.test(bare) && !/^I$/.test(bare) && !/\./.test(w)){ out.push({t: bare.toLowerCase(), o: true, L: true}); return; }
+    if(/^[nv]$/.test(bare) && !/\./.test(w)){ out.push({t: bare, o: true}); return; }
+    normEnAns(w).split(" ").forEach(function(z){ if(z) out.push({t: z}); });
+  });
+  /* 「add A to A」처럼 같은 글자로 적힌 것은 add A to B 라고 써도 맞다 */
+  var L = out.filter(function(x){ return x.L; });
+  if(L.length > 1 && L.every(function(x){ return x.t === L[0].t; })) L.forEach(function(x){ x.any = true; });
+  return out;
+}
+var EN_CACHE = Object.create(null);
+function enRead(en){
+  if(EN_CACHE[en]) return EN_CACHE[en];
+  var res = [], plain = [], keys = [];
+  enAlts(en).forEach(function(a){
+    var tk = enTokens(a, en), must = tk.filter(function(x){ return !x.o; });
+    if(!must.length) return;
+    var src = "";
+    tk.forEach(function(x){
+      var e = x.t === "ones" ? EN_ONES : x.t === "oneself" && must.length > 1 ? EN_SELF : x.t;
+      if(!x.o){ src += " " + e; return; }
+      src += /^(?:ing|doing)$/.test(x.t) ? "(?:(?: v)? ing| ving| doing)" + (G_SET.ing ? "?" : "") : x.any ? "(?: [ab])?" : /^(?:v|do)$/.test(x.t) ? "(?: v| do)?" : "(?: " + e + ")?";
+    });
+    res.push(new RegExp("^" + src + "$"));
+    var q = must.map(function(x){ return x.t; }).join(" ");
+    if(plain.indexOf(q) < 0) plain.push(q);
+    /* 「stop v-ing」는 -ing 까지가 한 표현이다. stop 만으로 찾아지면 안 된다 */
+    if(!G_SET.ing && tk.some(function(x){ return x.o && /^(?:ing|doing)$/.test(x.t); })) q += " ing";
+    if(keys.indexOf(q) < 0) keys.push(q);
+  });
+  return (EN_CACHE[en] = {re: res, plain: plain, keys: keys});
+}
+/* 뜻 모음에서 찾는 열쇠 / 범위 안 단어를 찾는 열쇠. 둘 다 자리 표시를 뺀 꼴이다 */
+function enForms(en){ return enRead(en).plain; }
+function enKeys(en){ return enRead(en).keys; }
 
-  // 1) 있는 그대로 같은가
-  if(a === b) return {ok: true};
+/* get on[off] 「타다, 내리다」 — 뜻이 서로 다른 것을 한 줄에 적은 항목.
+   어느 뜻이 어느 쪽 것인지 알 수 없으므로 뜻 모음에 넣지 않는다. 넣으면 「내리다」에 get on 이 맞게 된다 */
+var EN_OPP = /\[[^\]]*\b(?:off|here|out|left|bad|midnight|trip|bath|drive|jog|car|subway|taxi|lower|white|that|last|against|regain|afternoon|evening|rules|high|glass|some|all)\b[^\]]*\]/i;
 
-  // 2) 조합되지 않은 자모가 있으면 봐준다 (한글 키보드 실수)
-  //    먼저 앞 글자에 붙여 보고 (맛있느ㄴ → 맛있는), 그래도 아니면 떼어 본다
-  var hadJamo = LONE_JAMO.test(a);
-  LONE_JAMO.lastIndex = 0;          // g 플래그라 쓰고 나면 되돌려야 한다
-  if(hadJamo){
-    var joined = joinJamo(a);
-    if(joined === b) return {ok: true, typo: true};
-    var stripped = a.replace(LONE_JAMO, "");
-    if(stripped === b) return {ok: true, typo: true};
-    // 뿌리·품사 판정은 붙인 쪽으로 이어간다 (더 원래 입력에 가깝다)
-    a = joined !== a ? joined : (stripped || a);
-  }
-
-  // 3) 뿌리가 같은지 — 같으면 품사와 태(능동·수동·사동)까지 맞아야 한다
-  var sa = koStem(a), sb = koStem(b);
-  if(sa && sb && sa === sb){
-    if(koVoice(a) !== koVoice(b)) return {ok: false, voice: true};
-    if(koPos(a) === koPos(b)) return {ok: true, typo: hadJamo};
-    return {ok: false, pos: true};
-  }
-
-  // 4) 그 밖의 오타는 봐주지 않는다 (막다/먹다, 개시/게시 처럼 뜻이 갈리므로)
-  return null;
+/* 정답을 조금 다르게 쓴 것인가 — 전치사·관사가 빠지거나 더 붙거나 바뀐 것, 끝의 s·ed·ing.
+   「한 글자라도 다르면 틀림」이 먼저다. 같은 뜻 단어(52·53)는 아예 다른 단어일 때만 본다.
+   안 그러면 다른 책에 focus 「집중하다」가 있다고 focus on 자리에 focus 가 맞게 된다 */
+var EN_BIT = /^(?:a|an|the|of|to|for|with|in|on|at|from|about|by|up|upon|off|out|over|into|onto|as|down|away|back|be)$/;
+function enSub(a, b){                                        /* a 의 낱말이 b 안에 차례대로 다 있는가 */
+  for(var i = 0, j = 0; i < b.length && j < a.length; i++) if(b[i] === a[j]) j++;
+  return j === a.length;
+}
+function enInfl(a, b){
+  if(a.length > b.length){ var t = a; a = b; b = t; }
+  if(a.length < 2) return false;
+  var c = a.replace(/e$/, ""), y = a.replace(/y$/, "i"), d = a + a.slice(-1);
+  return [a + "s", a + "es", a + "d", a + "ed", a + "ing", c + "ing", c + "ed", y + "es", y + "ed", d + "ed", d + "ing"].indexOf(b) >= 0
+    || (/ing$/.test(b) && /ed$/.test(a) && a.slice(0, -2) === b.slice(0, -3)) || (/ed$/.test(b) && /ing$/.test(a) && a.slice(0, -3) === b.slice(0, -2));
+}
+function enBare(t){                                          /* take a picture = take pictures */
+  return t.split(" ").filter(function(x){ return !/^(?:a|an|the)$/.test(x); }).map(function(x){
+    return x.replace(/ies$/, "y").replace(/(s|x|ch|sh)es$/, "$1").replace(/([^s])s$/, "$1");
+  }).join(" ");
+}
+/* 0 아예 다른 단어 · 1 책이 s·ed·ing 을 붙인 꼴이고 학생은 원형 · 2 그 밖에 정답과 조금 다른 것 */
+function enTail(a, forms){                                    /* sport ← sports : 원형 자리에 s·ed 를 붙인 것 */
+  return forms.some(function(f){ var A = a.split(" "), B = f.split(" "); return A.length === B.length && A.every(function(x, i){ return x === B[i] || enInfl(x, B[i]); }); });
+}
+function enNear(a, forms){
+  var A = a.split(" "), k = 0;
+  forms.forEach(function(f){
+    var B = f.split(" ");
+    if(A.length === B.length && A.every(function(x, i){ return x === B[i] || enInfl(x, B[i]); })){
+      k = k || (a.length < f.length ? 1 : 2); return;
+    }
+    if(enSub(A, B) || enSub(B, A) || enBare(a) === enBare(f)
+      || (A.length === B.length && A.every(function(x, i){ return x === B[i] || (EN_BIT.test(x) && EN_BIT.test(B[i])) || enInfl(x, B[i]); }))) k = 2;
+  });
+  return k;
 }
 
-/* 최종 판정 — 뜻이 여럿이면 하나만 맞아도 인정 */
-function sameKo(mine, right, others){
-  var mines = splitKo(mine);
-  var rights = splitKo(right);
-  if(!mines.length || !rights.length) return {ok: false};
-
-  /* 교재 뜻을 쉼표 없이 이어 쓴 경우 — 「꽤, 상당히」에 「꽤 상당히」.
-     두 뜻을 다 아는 학생인데 쉼표를 안 찍었다고 틀리게 할 이유가 없다.
-     순서를 지킨 이어쓰기만 본다 — 아무 말이나 덧붙이면 맞지 않는다 */
-  var flatKo = function(s){
-    return String(s || "")
-      /* 괄호 안에 부정이 든 것은 지우지 않는다 —
-         「어디에도 (~않다)」에서 괄호를 지우면 '어디에도' 만으로 맞게 된다 */
-      .replace(/\([^)]*\)/g, function(m){ return EP_NEG.test(m) ? m : ""; })
-      .replace(/\[[^\]]*\]/g, "")
-      .replace(/[\s,;/·~.…()]/g, "");
-  };
-  if(flatKo(mine) && flatKo(mine) === flatKo(right)){
-    /* 교재 뜻이 부정인데 학생 답에 부정이 없으면 뜻이 뒤집힌다 */
-    if(!(EP_NEG.test(String(right || "")) && !EP_NEG.test(String(mine || ""))))
-      return {ok: true};
-  }
-
-  var posOnly = false, voiceOnly = false, i, j, r;
-  for(i = 0; i < mines.length; i++){
-    for(j = 0; j < rights.length; j++){
-      r = matchOne(mines[i], rights[j]);
-      if(!r) continue;
-      if(r.ok) return r;
-      if(r.pos) posOnly = true;
-      if(r.voice) voiceOnly = true;
+/* 화면에 뜬 뜻이 그 단어의 뜻에도 들어 있는가. some 이면 하나만 겹쳐도 된다 (33·52) */
+function koCovers(asked, other, some){
+  if(asked === other) return true;
+  var o = Object.create(null);
+  /* 괄호 속 말을 넣은 채로 견준다. spend 「(시간을) 보내다」 자리에 send 「보내다」가 맞으면 안 된다 */
+  gPieces(other).forEach(function(p){ gRead(p).full.forEach(function(q){ o[q] = 1; }); });
+  var a = gPieces(asked);
+  function hit(p){ return gRead(p).full.some(function(q){ return o[q]; }); }
+  return a.length > 0 && (some ? a.some(hit) : a.every(hit));
+}
+function sameEn(mine, right, pool, askedKo){
+  var a = normEnAns(mine), i, r = enRead(right);
+  if(!a) return {ok: false};
+  /* to provide — 뜻이 동사일 때만 to 를 봐준다. 「사과」에 to apple 은 틀리다 */
+  var bare = /^to ./.test(a) && gPieces(askedKo || "다").some(function(p){ return /다$/.test(gPlain(p)) || p === "다"; }) ? a.slice(3) : a;
+  for(i = 0; i < r.re.length; i++) if(r.re[i].test(" " + a) || r.re[i].test(" " + bare)) return {ok: true};
+  if(a === normEnAns(right)) return {ok: true};            /* 괄호까지 적힌 그대로 */
+  if(pool && askedKo && !isSentence(right)){
+    var k = a.replace(/(?: v)? (?:ing|ving|doing)$/, G_SET.ing ? "" : " ing"), b = bare.replace(/(?: v)? (?:ing|ving|doing)$/, G_SET.ing ? "" : " ing"), kos = pool[k] || pool[b] || [];
+    for(i = 0; i < kos.length; i++) if(koCovers(askedKo, kos[i], G_SET.part)) return {ok: true, same: true};
+    var near = enNear(bare, r.plain);
+    if(G_SET.all && MEANINGS && (!near || (near === 1 ? G_SET.infl : G_SET.prep && !enTail(bare, r.plain)))){
+      var has = Object.prototype.hasOwnProperty, wide = has.call(MEANINGS, k) ? MEANINGS[k] : has.call(MEANINGS, b) ? MEANINGS[b] : null;
+      if(wide && koCovers(askedKo, wide.join(", "), !near && G_SET.one)) return {ok: true, same: true, wide: true};
     }
   }
-
-  // 다른 단어장이 적어둔 뜻도 본다 (wise = 현명한 / 지혜로운)
-  if(others && others.length){
-    var alt = [];
-    others.forEach(function(x){
-      /* meanings.json 에서 온 뜻만 품사표기를 떼어 본다 */
-      splitKo(x, true).forEach(function(f){ if(alt.indexOf(f) < 0) alt.push(f); });
-    });
-    for(i = 0; i < mines.length; i++){
-      for(j = 0; j < alt.length; j++){
-        r = matchOne(mines[i], alt[j]);
-        if(!r) continue;
-        if(r.ok) return {ok: true, typo: r.typo, alt: true};
-        if(r.pos) posOnly = true;
-        if(r.voice) voiceOnly = true;
-      }
-    }
-  }
-  if(voiceOnly) return {ok: false, voice: true};
-  return posOnly ? {ok: false, pos: true} : {ok: false};
+  /* 붙여 쓴 것은 맞다고 하지 않는다 — every day 와 everyday 처럼 다른 낱말이 되는 짝이 있다 */
+  var tight = a.replace(/ /g, "");
+  for(i = 0; i < r.plain.length; i++) if(r.plain[i].replace(/ /g, "") === tight) return G_SET.tight ? {ok: true} : {ok: false, space: true};
+  return {ok: false};
 }
 
 
 /* ---------- 여러 단어장이 적어둔 다른 뜻 ---------- */
 var MEANINGS = null;
-var meaningsTried = false;
+var meaningsAsk = null;
 
+/* 판번호를 붙여 받는다. 한 번 받으면 다음 판이 나올 때까지 폰에 있는 것을 쓴다.
+   못 받으면 다음에 다시 받는다 — 전에는 한 번 실패하면 그날 내내 비어 있었다 */
 function loadMeanings(){
-  if(meaningsTried) return Promise.resolve(MEANINGS);
-  meaningsTried = true;
-  return fetch(bust(DATA_DIR + "meanings.json"), {cache: "force-cache"})
+  if(MEANINGS) return Promise.resolve(MEANINGS);
+  if(meaningsAsk) return meaningsAsk;
+  /* 낱말마다 따로 정한 답(also.json)은 작아서 늘 새로 받는다. 못 받아도 채점은 된다 */
+  var also = fetch(bust(DATA_DIR + "also.json"), {cache: "no-store"})
     .then(function(r){ return r.ok ? r.json() : null; })
-    .then(function(d){ MEANINGS = d || {}; return MEANINGS; })
-    .catch(function(){ MEANINGS = {}; return MEANINGS; });
+    .then(function(d){ if(d) ALSO = d; })
+    .catch(function(){});
+  meaningsAsk = fetch(DATA_DIR + "meanings.json?v=" + APP_VER, {cache: "force-cache"})
+    .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function(d){ return also.then(function(){ MEANINGS = d; setTimeout(gVocaWarm, 600); return d; }); })
+    .catch(function(){ meaningsAsk = null; return null; });
+  return meaningsAsk;
 }
 
-/* 교재 뜻이 부정인가 — 「아무것도 ~않은」, 「~할 수 없는」, 「~이 아닌」 */
-var EP_NEG = /(않|없|아니|못하|못한|불가능|~할 수 없)/;
-
-function otherMeanings(en, ko){
-  if(!MEANINGS) return null;
-  var list = MEANINGS[String(en || "").trim().toLowerCase()] || null;
-  if(!list) return null;
-  /* 교재 뜻이 부정인데 사전의 다른 뜻은 부정이 아닌 경우가 있었다.
-     nothing 「아무것도 ~않은」에 「아무것도」를 쓰면 사전을 거쳐 정답이 됐다.
-     부정이 빠진 답을 맞다고 하면 뜻이 뒤집힌다 — 부정끼리만 인정한다 */
-  if(EP_NEG.test(String(ko || ""))){
-    var keep = [];
-    for(var i = 0; i < list.length; i++){
-      if(EP_NEG.test(String(list[i] || ""))) keep.push(list[i]);
-    }
-    return keep.length ? keep : null;
-  }
-  return list;
+/* 지금 고른 단어장 안의 뜻. 새로 올린 책은 뜻 모음에 아직 없어도
+   같은 책 다른 DAY 의 뜻은 알아본다 (19) */
+var BOOK_MEAN = null, BOOK_OF = null;
+function bookMeanings(){
+  if(BOOK_OF === S.words) return BOOK_MEAN;
+  BOOK_OF = S.words; BOOK_MEAN = Object.create(null);
+  (S.words || []).forEach(function(w){
+    if(isSentence(w.en) || EN_OPP.test(w.en)) return;
+    var ps = gPieces(w.ko);
+    enForms(w.en).forEach(function(k){
+      var a = BOOK_MEAN[k] || (BOOK_MEAN[k] = []);
+      ps.forEach(function(p){ if(a.indexOf(p) < 0) a.push(p); });
+    });
+  });
+  return BOOK_MEAN;
+}
+function otherMeanings(en){
+  var out = [], mine = [], book = bookMeanings(), has = Object.prototype.hasOwnProperty;
+  function add(p){ if(out.indexOf(p) < 0) out.push(p); }
+  enForms(en).forEach(function(k){
+    if(MEANINGS && has.call(MEANINGS, k)) MEANINGS[k].forEach(add);
+    if(book[k]) book[k].forEach(function(p){ add(p); if(mine.indexOf(p) < 0) mine.push(p); });
+  });
+  out.book = mine;                                   /* 이 책에 있는 뜻은 품사가 달라도 맞다 (85) */
+  return out;
 }
 
 /* ============ 연습 모드 ============ */
 var P = {
   list: [], idx: 0, done: [], checking: false, open: false, auto: null,
-  pool: {}, wrong: false
+  pool: Object.create(null), wrong: false
 };
 
 /* 화면 높이를 키보드에 맞춘다 — 키보드가 올라와도 입력칸이 가려지지 않게 */
@@ -2849,6 +3625,19 @@ function pracFit(){
   }
 }
 
+/* 봐준 답이 같은 범위 다른 단어의 뜻 그대로인지 볼 때 쓴다 (61) */
+function koTakeAll(list){
+  P.taken = Object.create(null);
+  if(G_SET.near) list.forEach(function(x){
+    gPieces(x.ko).forEach(function(p){ var q = gPlain(p); if(q) (P.taken[q] || (P.taken[q] = [])).push(x.en.toLowerCase()); });
+  });
+}
+function koTaken(en){
+  if(!G_SET.near) return null;
+  en = en.toLowerCase();
+  return function(q){ return (P.taken[q] || []).some(function(e){ return e !== en; }); };
+}
+
 function startPractice(examSec){
   var poolSrc = pool();
   if(!poolSrc.length) return;
@@ -2856,18 +3645,19 @@ function startPractice(examSec){
   p = p.slice(0, S.count);
   if(!p.length) return;
 
-  P.list = p; P.idx = 0; P.done = []; P.checking = false; P.open = true;
+  P.list = p; P.idx = 0; P.done = []; P.checking = false; P.open = true; P.sec = P.exam;
   /* 실전 타이핑이면 한 문제마다 제한시간이 걸린다. 연습은 0 */
   examSet(examSec);
+  P.sec = P.exam;                 /* 결과 화면의 제목. examSet(0) 뒤에도 남긴다 */
   PROCTOR.reset();
-  P.pool = {};
+  P.pool = Object.create(null); koTakeAll(poolSrc);
   /* 범위 전체로 만든다. 뽑힌 문항만으로 만들면, 같은 뜻인 형제가
      이번에 안 뽑혔을 때 그 답이 오답 처리된다 (14문항 전부 오답이던 자리).
      한 열쇠에 뜻이 둘 이상 붙으면(to go / go 처럼 눌러쓰면 같아지는 경우)
      엉뚱한 단어가 맞게 처리될 수 있으므로 뜻을 목록으로 모아 둔다 */
   poolSrc.forEach(function(x){
-    enForms(x.en).forEach(function(k){
-      if(!k) return;
+    enKeys(x.en).forEach(function(k){
+      if(!k || EN_OPP.test(x.en)) return;   /* get on[off] */
       if(!P.pool[k]) P.pool[k] = [];
       if(P.pool[k].indexOf(x.ko) < 0) P.pool[k].push(x.ko);
     });
@@ -2958,26 +3748,35 @@ function pracNote(text){
 function pracForceWrong(why){
   var w = P.list[P.idx];
   if(!w || P.checking) return;
-  var left = (why !== "skip");
+  /* auto 자판이 넣어 준 글자 · time 시간 끝 · skip 넘기기 · 그 밖은 화면이 가려진 것 */
+  var auto = (why === "auto"), late = (why === "time"), skip = (why === "skip"), left = !(auto || late || skip);
   if(P.auto){ clearTimeout(P.auto); P.auto = null; }
-  var askKo = (S.mode === "spelling");
-  P.done.push({en: w.en, ko: w.ko, day: w.day, mine: "", ok: false, askKo: askKo,
+  var askKo = (S.mode === "spelling"), el = $("prIn");
+  P.done.push({en: w.en, ko: w.ko, day: w.day, mine: late ? String(el.value || "").trim() : "", ok: false, askKo: askKo,
                typo: false, pos: false, alt: false, voice: false, same: false,
-               left: left});
+               left: left, auto: auto, late: late, skip: skip});
   P.checking = true; P.wrong = true;
   $("prGauge").style.width = ((P.idx + 1) / P.list.length * 100) + "%";
-  var el = $("prIn");
   el.value = ""; lockIn(el, true); el.className = "pr-in no";
   $("prGo").style.display = "none";
   $("prHint").style.display = "none";
+  $("prSkip").textContent = "다음";
   var m = $("prMark");
   m.style.display = ""; m.className = "pr-mark no";
   m.innerHTML = "정답 : " + esc(askKo ? w.en : w.ko)
-    + "<small>" + (left
-        ? "시험 중에 다른 화면을 봐서 이 문항은 틀린 것으로 넘깁니다"
-        : (P.exam ? "시간이 다 됐습니다. 정답을 한 번 읽고 넘어가세요" : "넘긴 문항입니다. 정답을 한 번 읽고 넘어가세요")) + "</small>";
+    + "<small>" + (left ? "시험 중에 다른 화면을 봐서 이 문항은 틀린 것으로 넘깁니다"
+        : auto ? "자판이 넣어 준 글자라 틀린 것으로 넘깁니다. 한 글자씩 직접 쳐 주세요"
+        : late ? "시간이 다 됐습니다"
+        : P.exam ? "넘긴 문항입니다" : "넘긴 문항입니다. 정답을 한 번 읽고 넘기세요") + "</small>";
   beep(320, 160);
   $("prSkip").classList.add("on");
+  /* 실전은 멈추지 않는다 — 틀렸을 때와 같이 1.6초 뒤에 넘어간다.
+     전에는 실전에서 [넘기기]를 누르면 정답이 뜬 채 그대로 서 있었다 */
+  if(P.exam && (auto || skip)) P.auto = setTimeout(function(){
+    P.auto = null;
+    if(!P.open) return;
+    P.idx++; pracShow();
+  }, 1600);
 }
 
 /* 화면이 가려져 넘긴 문항인지 정답표에서 알아볼 수 있게 한다.
@@ -3040,14 +3839,22 @@ function pracCheck(fromKey){
     return;
   }
 
+  var alts = askKo ? null : otherMeanings(w.en);
+  if(!askKo && latinOnly(mine, w.ko, alts)){
+    /* 한/영을 안 바꾸고 친 것은 틀림이 아니라 다시 쓰게 한다 (23) */
+    pracNote("한글로 써 주세요. 자판이 영어로 되어 있습니다.");
+    $("prIn").focus();
+    return;
+  }
+
   var right = askKo ? w.en : w.ko;
   var res = askKo ? sameEn(mine, w.en, P.pool, w.ko)
-                  : sameKo(mine, w.ko, otherMeanings(w.en, w.ko));
+                  : sameKo(mine, w.ko, alts, w.en, koTaken(w.en));
   var ok = res.ok;
 
   P.done.push({en: w.en, ko: w.ko, day: w.day, mine: mine, ok: ok, askKo: askKo,
                typo: !!res.typo, pos: !!res.pos, alt: !!res.alt,
-               voice: !!res.voice, same: !!res.same, space: !!res.space});
+               voice: !!res.voice, same: !!res.same, space: !!res.space, mix: !!res.mix, caus: !!res.caus, near: !!res.near, far: !!res.far});
   P.checking = true;
   P.wrong = !ok;
   limStop();
@@ -3088,6 +3895,7 @@ function pracCheck(fromKey){
   if(ok){
     m.className = "pr-mark ok";
     m.innerHTML = res.typo ? '맞았습니다<small>오타로 보고 맞게 처리했습니다</small>'
+      : res.wide ? ('맞았습니다<small>이 단어장에는 「' + esc(w.en) + '」로 적혀 있습니다</small>')
       : res.same ? ('맞았습니다<small>이 범위에서 같은 뜻인 「' + esc(w.en) + '」도 정답입니다</small>')
       /* 예전에는 쪼개서 기호를 지운 값을 보여 줘
          「에따르면」로 적혀 있습니다 처럼 깨졌다. 화면에는 원문 그대로,
@@ -3106,10 +3914,18 @@ function pracCheck(fromKey){
        학생이 무엇이 다른지 알 수 없으므로 넘기기 하나만 남긴다 */
     $("prGo").style.display = "none";
     m.innerHTML = "정답 : " + esc(right)
-      + "<small>" + (res.space ? "띄어쓰기가 다릅니다. 붙여 쓰면 다른 낱말이 되는 것이 있어 그대로 두세요"
-        : res.voice ? "뜻은 맞지만 능동·수동이 다릅니다. 정답을 한 번 읽고 넘기세요"
-        : res.pos ? "뜻은 비슷하지만 정확하지 않습니다. 정답을 한 번 읽고 넘기세요"
-        : "정답을 한 번 읽고 넘기세요. 틀린 것은 끝나고 다시 모아서 나옵니다") + "</small>";
+      + (function(){
+          var t = res.space ? "띄어쓰기가 정답과 다릅니다"
+            : res.mix ? "같이 쓴 뜻 가운데 맞지 않는 것이 있습니다"
+            : res.near ? "이 범위에 있는 다른 단어의 뜻입니다"
+            : res.far ? "이 단어의 다른 뜻이지만, 이 책의 뜻과 품사가 다릅니다"
+            : res.caus ? "뜻은 비슷하지만 하다와 시키다가 다릅니다"
+            : res.voice ? "뜻은 맞지만 능동·수동이 다릅니다"
+            : res.pos ? "뜻은 비슷하지만 정확하지 않습니다" : "";
+          /* 실전은 저절로 넘어가므로 넘기라고 하지 않는다 */
+          if(!P.exam) t += (t ? ". " : "") + "정답을 한 번 읽고 넘기세요";
+          return t ? "<small>" + t + "</small>" : "";
+        })();
     beep(320, 160);
     $("prSkip").classList.add("on");   // 틀렸을 때는 직접 넘겨야 한다
     $("prSkip").classList.remove("hide");
@@ -3175,6 +3991,7 @@ function renderPracResult(){
   var ok = d.filter(function(x){ return x.ok; }).length;
   var tot = d.length;
 
+  $("prTitle").textContent = P.sec ? "실전 결과 · " + P.sec + "초" : "연습 결과";
   $("prScore").textContent = ok;
   $("prTotal").textContent = tot;
   $("prDate").textContent = todayTxt();
@@ -3192,7 +4009,7 @@ function renderPracResult(){
   $("prNext").textContent = !wrong
     ? "다 맞았습니다. 범위를 조금 넓혀서 한 번 더 해 보세요."
     : pct >= 80 ? "거의 다 왔습니다. [틀린 단어만 다시]로 남은 " + wrong + "개만 마무리하면 됩니다."
-    : pct >= 50 ? "절반 넘게 맞았습니다. [틀린 단어만 다시]를 눌러 " + wrong + "개만 채우면 됩니다."
+    : pct >= 50 ? (ok * 2 === tot ? "절반 맞았습니다. " : "절반 넘게 맞았습니다. ") + "[틀린 단어만 다시]를 눌러 " + wrong + "개만 채우면 됩니다."
     : "아직 눈에 익지 않은 단어가 많습니다. [틀린 단어만 다시]를 눌러 틀린 것만 두세 번 돌려 보세요. 그게 가장 빠릅니다.";
 
   /* 시험 중 기록 — 결과를 사진 찍어 올리면 선생님이 바로 본다.
@@ -3211,7 +4028,7 @@ function renderPracResult(){
     if(PROCTOR.round > 1) head += "  ·  " + PROCTOR.round + "회차(다시 푼 것)";
     if(today) head += "  ·  오늘 이 범위 누적 " + today + "회";
     lw.innerHTML = esc(head) + proctorHtml()
-      + '<div class="mk-note">알림을 확인하거나 다른 앱을 열어도 함께 기록됩니다. '
+      + '<div class="mk-note">' + (PROCTOR.auto === PROCTOR.total() ? "자판 위에 뜨는 추천 단어를 누르면 기록됩니다. " : "알림을 확인하거나 다른 앱을 열어도 함께 기록됩니다. ") + ''
       + '횟수가 적으면 실수일 수 있습니다.</div>';
     lw.classList.add("on");
   } else { lw.textContent = ""; lw.classList.remove("on"); }
@@ -3235,6 +4052,13 @@ function renderPracResult(){
       /* 화면이 가려져 넘긴 문항을 먼저 본다. 그냥 빈칸 오답으로만
          보이면 학생도 선생님도 왜 틀렸는지 알 수 없다 */
       : (x.left  ? '<em class="tag bad">화면 가려짐</em>'
+        : x.auto ? '<em class="tag bad">자동완성</em>'
+        : x.late ? '<em class="tag bad">시간 끝</em>'
+        : x.skip ? '<em class="tag bad">넘김</em>'
+        : x.mix ? '<em class="tag bad">틀린 뜻 섞임</em>'
+        : x.near ? '<em class="tag bad">다른 단어의 뜻</em>'
+        : x.far ? '<em class="tag bad">품사가 다른 뜻</em>'
+        : x.caus ? '<em class="tag bad">하다·시키다 다름</em>'
         : x.voice ? '<em class="tag bad">능동·수동 다름</em>'
         : x.space ? '<em class="tag bad">띄어쓰기</em>'
         : x.pos  ? '<em class="tag bad">품사 다름</em>' : "");
@@ -3269,26 +4093,26 @@ function examSet(sec){
 function pracRetryWrong(){
   var miss = P.done.filter(function(x){ return !x.ok; });
   if(!miss.length) return;
-  var keys = {};
+  var keys = Object.create(null);
   miss.forEach(function(x){ keys[x.en.toLowerCase()] = 1; });
   var poolSrc = pool();
   var p = poolSrc.filter(function(w){ return keys[w.en.toLowerCase()]; });
   if(!p.length) return;
   $("pres").classList.remove("on");
-  P.list = p; P.idx = 0; P.done = []; P.checking = false; P.open = true;
+  P.list = p; P.idx = 0; P.done = []; P.checking = false; P.open = true; P.sec = P.exam;
   /* 여기서 기록을 지우면 안 된다. 「틀린 단어만 다시」를 한 번 누르면
      앞 회차의 앱 전환 기록이 전부 사라지고, 그 깨끗한 결과를 사진 찍어
      올리면 아무 일도 없던 것이 된다. 감독 기능 전체가 무의미해지는 자리다.
      앞 회차 기록을 그대로 이어받는다 */
   PROCTOR.carry();
-  P.pool = {};
+  P.pool = Object.create(null); koTakeAll(poolSrc);
   /* 범위 전체로 만든다. 뽑힌 문항만으로 만들면, 같은 뜻인 형제가
      이번에 안 뽑혔을 때 그 답이 오답 처리된다 (14문항 전부 오답이던 자리).
      한 열쇠에 뜻이 둘 이상 붙으면(to go / go 처럼 눌러쓰면 같아지는 경우)
      엉뚱한 단어가 맞게 처리될 수 있으므로 뜻을 목록으로 모아 둔다 */
   poolSrc.forEach(function(x){
-    enForms(x.en).forEach(function(k){
-      if(!k) return;
+    enKeys(x.en).forEach(function(k){
+      if(!k || EN_OPP.test(x.en)) return;   /* get on[off] */
       if(!P.pool[k]) P.pool[k] = [];
       if(P.pool[k].indexOf(x.ko) < 0) P.pool[k].push(x.ko);
     });
@@ -3586,10 +4410,14 @@ $("copyLink").onclick = function(){
   });
 };
 
-function applyNumRange(){
-  var a = parseInt($("rFrom").value,10), b = parseInt($("rTo").value,10);
+function applyNumRange(e){
+  var a = parseInt($("rFrom").value,10), b = parseInt($("rTo").value,10), by = e && e.target ? e.target.id : "";
   if(isNaN(a) || isNaN(b)) return;
-  if(a > b){ var t=a; a=b; b=t; $("rFrom").value=a; $("rTo").value=b; }
+  if(a > b){
+    /* 방금 고친 칸을 따른다. 맞바꾸면 앞에서 고른 번호가 남아 1~3 다음에 5~6 을 치면 3~6 이 됐다 */
+    if(by === "rFrom") b = a; else if(by === "rTo") a = b; else { var t=a; a=b; b=t; }
+    $("rFrom").value=a; $("rTo").value=b;
+  }
 
   var nm = unitName;
   var lo = S.units[0], hi = S.units[S.units.length-1];
@@ -3745,12 +4573,12 @@ function limStart(){
          빈 칸으로 [확인]을 누르면 아무 일도 일어나지 않아 그 자리에 멈춘다 */
       var v = String(($("prIn") || {}).value || "").trim();
       if(v) $("prGo").click();
-      else $("prSkip").click();
+      else pracForceWrong("time");
       /* 연습은 학생이 정답을 보고 [다음]을 누르지만, 실전은 시간이 흐른다.
          정답을 1.6초 보여 준 뒤 저절로 다음 단어로 넘어간다 */
       /* 한글 가드처럼 채점으로 넘어가지 못하는 경우가 있다.
          그때도 멈춰 서지 않도록 넘긴 것으로 처리한다 */
-      if(P.exam && !P.checking) pracForceWrong("skip");
+      if(P.exam && !P.checking) pracForceWrong("time");
       if(P.exam && P.checking){
         if(P.auto){ clearTimeout(P.auto); }
         P.auto = setTimeout(function(){
@@ -3861,7 +4689,7 @@ if(window.ResizeObserver){
 /* 아이폰인가. 아이패드는 데스크톱 사파리처럼 보고하므로 터치 수로 가른다 */
 var IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
              (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-var APP_VER = "v61";
+var APP_VER = "v67";
 
 var PROCTOR = {
   out: 0, split: 0, swipe: 0, paste: 0, auto: 0, marks: [], last: 0, hold: 0, w0: 0,
@@ -4384,18 +5212,47 @@ window.addEventListener("resize", function(){
 
     /* 여기서 입력을 막는 것은 조심해야 한다. 같은 방식으로 두 번 사고가 났다 —
        v46 다음 문항에서 자판이 안 올라옴, v48 아이폰 한글이 안 쳐짐.
-       그래서 둘을 갈라 놓는다.
-
-       ① 자판이 통째로 바꿔 끼우는 것(insertReplacementText) — 막지 않는다.
-          자판에 따라 정상 입력에도 쓰여서, 막으면 글자가 안 쳐질 수 있다.
-          기록만 남겨 결과에 「자동완성 N회」로 보이게 한다.
-          글자가 쳐지는 것이 먼저다.
-       ② 한 번에 두 글자 넘게 통으로 들어오는 것 — 막는다.
-          영어는 한 글자씩 들어오므로 이건 글라이드·예측 입력이 확실하다. */
-    if(t === "insertReplacementText"){ proctorLeave("auto"); return; }
-    if(t === "insertText" && e.data && e.data.length > 1){
-      e.preventDefault(); proctorLeave("auto"); return;
+       영어 두 글자 이상이 한 번에 들어오는 것만 막고, 나머지는 막지 않는다.
+       바꿔 끼우기(insertReplacementText)는 아래 input 에서 결과를 보고 가린다 */
+    if(t === "insertText" && letters(e.data) > 1){
+      e.preventDefault(); autoWrong();
     }
+  });
+  function letters(v){ return String(v || "").replace(/[^A-Za-z]/g, "").length; }
+  function autoWrong(){
+    proctorLeave("auto");
+    if(!P.checking && P.list && P.list[P.idx]) pracForceWrong("auto");
+  }
+  /* 자판이 거들었는지는 신호 이름보다 '한 번에 글자가 어떻게 바뀌었는가' 로 본다.
+     손으로 치면 커서 자리에서 한 글자씩 는다. 추천 단어를 누르면 셋 중 하나가 된다.
+       ① 두 글자 넘게 늘거나, 글자와 빈칸이 한꺼번에 들어온다
+       ② 아이폰은 친 낱말을 통째로 바꿔 끼운다. seperate 를 separate 로 고치면
+          달라진 글자는 하나뿐이지만 insertReplacementText 라는 신호가 온다.
+          영어를 손으로 칠 때는 이 신호가 오지 않는다. 한글은 오므로 영어 글자만 센다
+       ③ 안드로이드는 커서가 맨 끝에 있었는데 가운데 글자가 바뀐다.
+          글자를 넣기 직전에 늘 keydown 이 먼저 오므로 그때 커서 자리를 적어 둔다.
+          손으로 가운데를 고친 것은 커서가 가운데에 있었으니 걸리지 않는다 */
+  var was = "", seen = false, kVal = null, kPos = -1;
+  el.addEventListener("keydown", function(){
+    kVal = el.value;
+    kPos = el.selectionStart === el.selectionEnd ? el.selectionEnd : -1;
+  });
+  el.addEventListener("beforeinput", function(){ was = el.value; seen = true; });
+  el.addEventListener("input", function(e){
+    var now = el.value, a = was, i = 0, j = 0, add, swap, sure = seen;
+    was = now; seen = false;
+    if(S.mode !== "spelling" || P.checking || !PROCTOR.live()) return;
+    if(/^history/.test(e.inputType || "")) return;         /* 되돌리기 */
+    while(i < a.length && i < now.length && a.charAt(i) === now.charAt(i)) i++;
+    while(j < a.length - i && j < now.length - i &&
+          a.charAt(a.length - 1 - j) === now.charAt(now.length - 1 - j)) j++;
+    add = now.slice(i, now.length - j);
+    swap = sure && letters(add + a.slice(i, a.length - j)) > 0 &&
+           (e.inputType === "insertReplacementText" ||
+            (j > 0 && e.inputType === "insertText" && e.data === null) ||   /* 사파리 26 이 이렇게 보낸다 */
+            (j > 0 && kVal === a && kPos === a.length));
+    kVal = null;
+    if(swap || letters(add) > 1 || (letters(add) === 1 && /\s$/.test(add))) autoWrong();
   });
 })();
 
