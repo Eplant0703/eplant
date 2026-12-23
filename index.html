@@ -1345,6 +1345,9 @@ function esc(s){
     return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
   });
 }
+/* 「labor[labour]」처럼 다른 철자가 붙은 단어는 한 덩어리라 폰에서 표를 옆으로 밀고
+   맨 오른쪽 「틀림」 칸을 가린다. 대괄호 앞에서만 줄이 바뀌게 한다(철자는 안 쪼갠다) */
+function escEn(s){ return esc(s).replace(/([^\s\[])\[/g, "$1<wbr>["); }
 function msg(id, kind, text){
   var el = $(id);
   if(!kind){ el.innerHTML = ""; return; }
@@ -1422,7 +1425,9 @@ function renderCatalog(q){
       bag[k].push(b);
     });
     order.forEach(function(k){
-      if(!k || bag[k].length < 2){ flat = flat.concat(bag[k]); return; }
+      /* 한 권뿐이어도 출판사 이름으로 묶는다(쎄듀 1권). 풀어 놓으면 어느 출판사
+         책인지 안 보인다. 찾는 중에는 책마다 출판사가 적히므로 그대로 편다 */
+      if(!k || (openAll && bag[k].length < 2)){ flat = flat.concat(bag[k]); return; }
       var so = bag[k].some(function(b){ return b.id === S.bookId; }) || openAll;
       html += '<div class="series' + (so ? " open" : "") + '">'
         + '<button class="series-h"><span class="arw">&#9654;</span><b>' + esc(k) + '</b>'
@@ -1629,6 +1634,13 @@ function lockFrom(n){
   refresh();
 }
 
+/* 범위 이름. Day·Unit 처럼 영어로 부르는 단어장은 앞에 적고(Day 3, Unit 3)
+   과·번은 뒤에 붙인다(3과). 전에는 Day 만 앞에 적어 Unit 이 「3Unit」으로 나왔다 */
+function unitName(v){
+  var w = S.unitWord;
+  return /^[A-Za-z]/.test(w) ? w + " " + v : v + w;
+}
+
 function renderUnits(){
   var box = $("units");
   box.innerHTML = "";
@@ -1636,7 +1648,7 @@ function renderUnits(){
      칸을 넓힌다. 다 똑같이 넓히면 이름이 짧은 단어장에서 열이 줄어든다 */
   var longest = 0;
   S.units.forEach(function(u){
-    var t = (S.unitWord === "Day") ? ("Day " + u) : (u + S.unitWord);
+    var t = unitName(u);
     if(t.length > longest) longest = t.length;
   });
   if(box.style) box.style.setProperty("--unit-w", (longest >= 6 ? 102 : 86) + "px");
@@ -1656,7 +1668,7 @@ function renderUnits(){
       refresh();
     };
     lb.appendChild(cb);
-    lb.appendChild(document.createTextNode(S.unitWord === "Day" ? "Day " + u : u + S.unitWord));
+    lb.appendChild(document.createTextNode(unitName(u)));
     box.appendChild(lb);
   });
 }
@@ -1672,12 +1684,11 @@ function rangeText(){
   if(!S.picked.length) return null;
   var p = S.picked.slice().sort(function(a,b){return a-b;});
   var cont = p.every(function(v,i){ return i===0 || v === p[i-1]+1; });
-  var w = S.unitWord;
   if(cont){
-    if(p.length === 1) return (w==="Day" ? "Day "+p[0] : p[0]+w);
-    return (w==="Day" ? "Day "+p[0]+"~"+p[p.length-1] : p[0]+w+"~"+p[p.length-1]+w);
+    if(p.length === 1) return unitName(p[0]);
+    return unitName(p[0]) + "~" + (/^[A-Za-z]/.test(S.unitWord) ? p[p.length-1] : unitName(p[p.length-1]));
   }
-  if(p.length <= 4) return p.map(function(v){ return w==="Day" ? "Day "+v : v+w; }).join(", ");
+  if(p.length <= 4) return p.map(function(v){ return unitName(v); }).join(", ");
   /* 예전에는 "25개 번 선택" 처럼 말이 안 되게 붙었다 */
   return p.length + "곳 선택";
 }
@@ -2021,7 +2032,7 @@ function renderResult(){
   });
   ord.sort(function(a,b){ return a-b; });
   $("spread").innerHTML = ord.map(function(d){
-    return '<span class="sp-pill">' + (S.unitWord === "Day" ? "Day " + d : d + S.unitWord)
+    return '<span class="sp-pill">' + unitName(d)
       + '<b>' + cnt[d] + '</b></span>';
   }).join("");
 
@@ -2031,8 +2042,8 @@ function renderResult(){
   var html = "";
   S.quiz.forEach(function(w, i){
     html += "<tr data-i='" + i + "'><td class='no'>" + (i+1) + "</td>"
-      + "<td class='en'>" + esc(w.en) + "</td><td>" + esc(w.ko) + "</td>"
-      + "<td class='ud'>" + (S.unitWord === "Day" ? "Day " + w.day : w.day + S.unitWord) + "</td>"
+      + "<td class='en'>" + escEn(w.en) + "</td><td>" + esc(w.ko) + "</td>"
+      + "<td class='ud'>" + unitName(w.day) + "</td>"
       + "<td class='wr'><label class='wrap-chk'><input type='checkbox' class='wchk'>"
       + "<span></span></label></td></tr>";
   });
@@ -3228,7 +3239,7 @@ function renderPracResult(){
         : x.space ? '<em class="tag bad">띄어쓰기</em>'
         : x.pos  ? '<em class="tag bad">품사 다름</em>' : "");
     var cQ = '<td class="ko">' + esc(x.ko) + "</td>";
-    var cA = '<td class="en">' + esc(x.en) + "</td>";
+    var cA = '<td class="en">' + escEn(x.en) + "</td>";
     html += '<tr class="' + (x.ok ? "" : "no") + '">'
       + "<td>" + (i + 1) + "</td>"
       + (x.askKo ? cQ + cA : cA + cQ)
@@ -3580,8 +3591,7 @@ function applyNumRange(){
   if(isNaN(a) || isNaN(b)) return;
   if(a > b){ var t=a; a=b; b=t; $("rFrom").value=a; $("rTo").value=b; }
 
-  var U = S.unitWord;
-  var nm = function(v){ return (U === "Day") ? "Day " + v : v + U; };
+  var nm = unitName;
   var lo = S.units[0], hi = S.units[S.units.length-1];
   var got = S.units.filter(function(u){ return u >= a && u <= b; });
 

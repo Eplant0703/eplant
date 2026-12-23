@@ -977,6 +977,19 @@
    "units": "Day 1~50"
   },
   {
+   "id": "쎄듀-어휘끝-고교기본-2026개정",
+   "name": "어휘끝 고교기본 2026개정",
+   "series": "쎄듀",
+   "group": "",
+   "category": "commercial",
+   "file": "쎄듀-어휘끝-고교기본-2026개정.json",
+   "unitWord": "Unit",
+   "mainLabel": "메인단어",
+   "subLabel": "파생어",
+   "count": 993,
+   "units": "Unit 1~33"
+  },
+  {
    "id": "워드마스터-고등-숙어1000",
    "name": "고등 숙어1000",
    "series": "워드마스터",
