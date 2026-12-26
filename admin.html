@@ -568,7 +568,7 @@ function connect(){
       $("s3").classList.remove("locked");
       $("s4").classList.remove("locked");
       try { sessionStorage.setItem("ep_tok", t); } catch(e){}
-      msg("m1","ok","연결되었습니다. 저장소가 맞는지 확인해 주십시오.");
+      msg("m1","ok","연결되었습니다.");
       loadList();
       pickRosterRepo();
     })
@@ -661,22 +661,77 @@ function putFileR(path, text, sha, note){
   return gh("/repos/" + A.rOwner + "/" + A.rRepo + "/contents/" + encPath(path),
     {method:"PUT", body:body});
 }
-/* 두 명단을 합친다. 어느 쪽도 지우지 않는다.
-   같은 사람(이름+전화)이 양쪽에 있으면 먼저 온 쪽의 코드를 그대로 둔다 */
-function mergeRows(base, add){
-  var out = (base || []).slice();
-  var seen = {};
-  out.forEach(function(r){ seen[normName(r.name) + "|" + normPhone(r.phone)] = true; });
-  (add || []).forEach(function(r){
-    var k = normName(r.name) + "|" + normPhone(r.phone);
-    if(seen[k]) return;
-    seen[k] = true;
-    out.push({name:r.name, school:r.school || "", grade:r.grade || "",
-              phone:normPhone(r.phone), code:r.code || uniqueCode(),
-              st: r.st === "off" ? "off" : "on"});
+/* 이 컴퓨터 명단(mine)과 저장소 명단(remote)을 합친다.
+   바탕은 저장소 것이고, 이 컴퓨터에서 고친 칸(A.mod)만 덮어쓴다.
+   전에는 이 컴퓨터 줄을 통째로 앞세워서, 먼저 열어 둔 화면에서 저장하면
+   다른 컴퓨터에서 새로 뽑은 코드·정지·학년이 옛 값으로 되돌아갔다.
+   저장소에 없는 학생은 그대로 둔다. gone 에 적힌 학생만 다르게 다룬다 —
+   다른 컴퓨터에서 지운 학생은 빼고, 이름·번호를 고친 학생은 그 줄에 합친다 */
+var COLS = ["name", "school", "grade", "phone", "code", "st"];
+function joinRows(mine, remote, gone){
+  var d = delGet(), at = {}, to = {}, from = {}, base = {}, keys = [];
+  var out = [], same = [], mod = {}, hash = {}, skip = {}, mark = {};
+  function put(k, r){ if(!base[k]){ base[k] = r; keys.push(k); hash[fallbackHash(k)] = k; } }
+  function row(r){
+    return {name:r.name, school:r.school || "", grade:r.grade || "",
+            phone:normPhone(r.phone), code:r.code || uniqueCode(),
+            st: r.st === "off" ? "off" : "on"};
+  }
+  mine.forEach(function(r){ var k = rkey(r); at[k] = r; mark[k] = A.mod[k]; });
+  /* 여기서 이름·번호를 고친 학생은 저장소에 옛 이름·번호로 있다. 그 줄을 새 이름·번호로 옮긴다 */
+  Object.keys(d).forEach(function(k){
+    if(typeof d[k] === "string" && at[d[k]]){ to[k] = d[k]; from[d[k]] = k; }
+  });
+  remote.forEach(function(r){
+    var k = rkey(r);
+    if(!to[k] && !(d[k] && (from[k] || !at[k]))) put(k, r);
+  });
+  remote.forEach(function(r){ var t = to[rkey(r)]; if(t) put(t, r); });
+  /* 다른 컴퓨터에서 이름·번호를 고친 학생 — 여기서 고친 칸(새 코드 등)을 그쪽 줄로 옮긴다 */
+  mine.forEach(function(r){
+    var k = rkey(r), f = mark[k] || {}, n = 0, g, t;
+    if(base[k] || f.add || !gone) return;
+    g = gone[fallbackHash(k)] || (from[k] && gone[fallbackHash(from[k])]);
+    if(!g) return;
+    while(!hash[g] && gone[g] && n++ < 20) g = gone[g];
+    t = hash[g];
+    if(!t && f.code) return;                             // 지운 학생인데 여기서 코드를 새로 뽑았다 — 살린다
+    skip[k] = 1;
+    if(t && !at[t]){
+      at[t] = r;
+      mark[t] = {school:f.school, grade:f.grade, code:f.code, st:f.st};
+    }
+  });
+  keys.forEach(function(k){
+    var r = row(base[k]), m = at[k], f = mark[k], left = {};
+    if(m && f && f.add){
+      /* 다른 컴퓨터에서 먼저 넣은 학생이다. 이미 나간 코드를 살리고 빈칸만 채운다 */
+      ["school", "grade"].forEach(function(c){ if(!r[c] && m[c]){ r[c] = m[c]; left[c] = 1; } });
+      if(r.code !== m.code) same.push({name:r.name, code:r.code, mine:m.code, off:r.st === "off"});
+    } else if(m && f){
+      COLS.forEach(function(c){ if(f[c]){ r[c] = m[c]; left[c] = 1; } });
+    }
+    if(Object.keys(left).length) mod[k] = left;
+    out.push(r);
+  });
+  mine.forEach(function(r){
+    var k = rkey(r);
+    if(base[k] || skip[k]) return;
+    base[k] = r;
+    if(mark[k]) mod[k] = mark[k];
+    out.push(row(r));
   });
   out.sort(function(a, b){ return (a.name || "").localeCompare(b.name || "", "ko"); });
-  return out;
+  return {rows: out, same: same, mod: mod, fresh: keys.filter(function(k){ return !at[k]; }).length};
+}
+/* 이미 등록돼 있어 새 코드를 쓰지 않은 학생. 어느 코드를 알려 줘야 하는지 적는다 */
+function sameTxt(list){
+  if(!list || !list.length) return "";
+  if(list.length > 5) return "<b>" + list.length + "명</b>은 이미 등록돼 있어 원래 코드를 그대로 씁니다.";
+  return list.map(function(x){
+    return "<b>" + esc(x.name) + "</b> 학생은 이미 등록돼 있어 원래 코드 <b>" + esc(x.code) + "</b> 를 그대로 씁니다"
+      + (x.off ? "(지금 정지)" : "") + ". " + esc(x.mine) + " 는 쓰지 않습니다.";
+  }).join("<br>");
 }
 
 function encPath(p){
@@ -1329,14 +1384,17 @@ function saveAll(){
   // 학생 탭이거나 올릴 단어장이 없으면 명단만 저장
   if(A.pane === "stu" || !todo.length){
     if(!A.stu){ return; }
-    A.busy = true; refresh();
+    /* [수정]을 열어 둔 채 누르면 고치던 줄부터 저장한다. 그냥 올리면 적던 것이 말없이 사라진다 */
+    if(A.stu.rows[A.stuEdit]){ saveEdit(A.stuEdit); if(A.stuEdit >= 0) return; }
+    A.busy = A.stuBusy = true; A.turn++; refresh(); msg("m4", "");
     saveStudents().then(function(n){
-      A.busy = false; refresh();
-      msg("m4","ok","학생 명단을 올렸습니다. 등록 " + n + "명 · 코드 확인 "
-        + (A.stu.on ? "<b>켜짐</b>" : "꺼짐") + ". 1~2분 뒤 학생 화면에 적용됩니다.");
+      A.busy = A.stuBusy = false; refresh();
+      watchLive("등록 " + n + "명 · 코드 확인 " + (A.stu.on ? "<b>켜짐</b>" : "꺼짐") + ".");
     }).catch(function(e){
-      A.busy = false; refresh();
-      msg("m4","err","명단을 올리지 못했습니다. " + esc(e.message || ""));
+      A.busy = A.stuBusy = false; refresh();
+      if($("m4").querySelector(".msg.err")) return;      // 까닭을 이미 적어 두었다
+      msg("m4","err","명단을 올리지 못했습니다. " + (e.status === 409
+        ? "방금 다른 컴퓨터에서도 저장했습니다. 한 번 더 눌러 주십시오." : esc(e.message || "")));
     });
     return;
   }
@@ -1436,7 +1494,10 @@ A.stu = null;        // {on:false, rows:[{name,school,grade,phone,code,st}]}
 A.stuSha = null;
 
 function normName(v){ return String(v || "").replace(/\s+/g, ""); }
-function normPhone(v){ return String(v || "").replace(/[^0-9]/g, ""); }
+/* 엑셀은 번호 맨 앞 0 을 지우고(1012345678) 폰 자동완성은 +82 를 붙인다. 둘 다 010 으로 맞춘다 */
+function normPhone(v){
+  return String(v || "").replace(/[^0-9]/g, "").replace(/^(82)?0?(?=1[016789]\d{7,8}$)/, "0");
+}
 function normCode(v){ return String(v || "").replace(/\s+/g, "").toUpperCase(); }
 
 function makeCode(){
@@ -1498,6 +1559,8 @@ function loadStudents(){
   /* 지난번에 읽은 개수가 남아 있으면 안 된다.
      남아 있으면 폴더를 바꿨을 때 엉뚱한 개수와 견주게 된다 */
   A.stuHashes = null;
+  A.swTouch = false;      // [켜기·끄기]를 이 화면에서 눌렀는가
+  A.turn++;
   // 원본 명단은 브라우저에 보관 (단어장 저장소에는 올리지 않음)
   var mine = [];
   try {
@@ -1508,10 +1571,13 @@ function loadStudents(){
     }
   } catch(e){}
   A.stu.rows = mine;
+  A.mod = modGet() || {}; A.del = null;
+  /* 무엇을 고쳤는지 적지 않던 때에 고치고 올리지 않은 명단이다.
+     새로 넣은 학생처럼 다뤄, 저장소에 있는 코드를 되돌리지 않게 한다 */
+  if(!modGet() && dirtyGet()) mine.forEach(function(r){ modAdd(r, ["add"]); });
 
-  /* 명단 저장소를 골랐으면 거기 있는 명단을 읽어 이 컴퓨터 것과 합친다.
-     합치기만 한다 — 어느 쪽도 지우지 않는다 */
-  var step = Promise.resolve();
+  /* 명단 저장소를 골랐으면 거기 있는 명단을 읽어 이 컴퓨터 것과 합친다 */
+  var step = Promise.resolve(), same = [], read = false;
   A.rSha = null; A.rRemote = null; A.rFail = false;
   if(rosterOn()){
     step = getFileR(ROSTER_FILE).then(function(d){
@@ -1520,30 +1586,11 @@ function loadStudents(){
       var p = JSON.parse(b64dec(d.content));
       var rows = (p && p.rows) || [];
       A.rRemote = rows;
-      /* 올리지 않은 수정이 있으면 이 컴퓨터 것을 먼저 둔다.
-         그래야 방금 발행한 새 코드·정지가 옛 값으로 되돌아가지 않는다 */
-      var mineFirst = dirtyGet();
-      A.stu.rows = mineFirst ? mergeRows(mine, rows) : mergeRows(rows, mine);
+      var j = joinRows(mine, rows, p.gone);
+      A.stu.rows = j.rows; A.mod = j.mod;
       saveRosterLocal(false);              // 합친 것을 이 컴퓨터에도 남겨 둔다
-      /* 여럿이 같이 쓰면 "지금 이게 최신인가"가 늘 궁금해진다 */
-      var hint = $("rrepoHint");
-      if(!hint.__missing && p && p.at){
-        /* 적을 때는 세계 표준시로 적고, 보일 때는 이 컴퓨터 시각으로 바꾼다 */
-        var dt = new Date(p.at), t;
-        if(isNaN(dt.getTime())){
-          t = String(p.at).slice(0, 10);
-        } else {
-          var z = function(n){ return ("0" + n).slice(-2); };
-          t = (dt.getMonth() + 1) + "." + dt.getDate()
-            + " " + z(dt.getHours()) + ":" + z(dt.getMinutes());
-        }
-        hint.innerHTML = "마지막 저장 " + esc(t) + (p.by ? " · " + esc(p.by) : "")
-          + " · " + rows.length + "명";
-      }
-      if(mineFirst && mine.length){
-        msg("m4", "warn", "아직 올리지 않은 수정이 있어 <b>이 컴퓨터 명단을 먼저</b> 두었습니다."
-          + " 확인하신 뒤 [저장소에 올리기]를 눌러 주십시오.");
-      }
+      rosterHint(p);
+      same = j.same; read = true;
     }).catch(function(e){
       msg("m4", "err", "명단 저장소를 읽지 못했습니다. " + esc(e.message || "")
         + "<br>이 컴퓨터에 있는 명단만 보입니다. <b>이 상태로 저장하지 마십시오.</b>");
@@ -1565,9 +1612,67 @@ function loadStudents(){
       A.stuHashes = byHash;
     } catch(e){}
     renderStudents();
+    if(read && A.stuHashes) return checkApplied(same);
   }).catch(function(){ renderStudents(); });
   });
 }
+
+/* 여럿이 같이 쓰면 "지금 이게 최신인가"가 늘 궁금해진다 */
+function rosterHint(p){
+  var hint = $("rrepoHint"), dt = new Date(p && p.at || ""), t;
+  if(hint.__missing || !p || !p.at) return;
+  /* 적을 때는 세계 표준시로 적고, 보일 때는 이 컴퓨터 시각으로 바꾼다 */
+  function z(n){ return ("0" + n).slice(-2); }
+  t = isNaN(dt.getTime()) ? String(p.at).slice(0, 10)
+    : (dt.getMonth() + 1) + "." + dt.getDate() + " " + z(dt.getHours()) + ":" + z(dt.getMinutes());
+  hint.innerHTML = "마지막 저장 " + esc(t) + (p.by ? " · " + esc(p.by) : "") + " · " + (p.rows || []).length + "명";
+}
+
+/* 명단과 학생 앱이 보는 코드 목록을 맞춰 본다.
+   명단의 「사용」은 명단만 보고 적는 것이라, 코드 목록이 안 올라갔어도 「사용」으로 보이고
+   학생은 들어오지 못했다. 다르면 누구인지 알려 준다 */
+function checkApplied(same){
+  var rows = A.stu.rows, has = A.stuHashes;
+  return Promise.all(rows.map(function(r){ return stuHash(r.name, r.phone, r.code); })).then(function(h){
+    var hit = 0, who = [];
+    rows.forEach(function(r, i){
+      var ok = has[h[i]] === (r.st === "off" ? "off" : "on");
+      if(ok) hit++;
+      if(!ok || A.mod[rkey(r)]) who.push(esc(r.name));
+    });
+    var left = who.length > 0 || hit !== Object.keys(has).length;
+    dirtySet(left);
+    if(left || same.length) msg("m4", "warn", (left ? "<b>아직 올리지 않은 것</b>이 있습니다"
+        + (who.length ? "(" + who.slice(0, 5).join(", ") + (who.length > 5 ? " 외 " + (who.length - 5) + "명" : "") + ")" : "")
+        + ". 확인하신 뒤 [저장소에 올리기]를 눌러 주십시오." : "")
+      + (left && same.length ? "<br>" : "") + sameTxt(same));
+  });
+}
+
+/* 오래 열어 둔 화면에는 다른 컴퓨터에서 바꾸기 전 코드가 그대로 보인다.
+   그 코드를 복사해 보내지 않도록, 이 창으로 돌아올 때와 5분마다 명단을 다시 읽어 맞춘다.
+   읽는 사이에 저장했으면(A.turn 이 바뀌었으면) 읽은 것이 옛것이므로 버린다 */
+A.turn = 0;
+function syncRoster(){
+  var turn = A.turn;
+  function no(){
+    return turn !== A.turn || !A.connected || !rosterOn() || !A.stuKnown || A.busy || A.rFail || A.stuEdit >= 0;
+  }
+  if(no()) return;
+  getFileR(ROSTER_FILE).then(function(d){
+    if(d.__missing || no()) return;
+    var p = JSON.parse(b64dec(d.content)) || {}, j = joinRows(A.stu.rows, p.rows || [], p.gone);
+    rosterHint(p);
+    A.mod = j.mod;
+    if(JSON.stringify(j.rows) === JSON.stringify(A.stu.rows)) return;
+    A.stu.rows = j.rows;
+    saveRosterLocal(dirtyGet());
+    renderStudents(); refresh();
+    if(j.same.length) msg("m4", "warn", sameTxt(j.same));
+  }).catch(function(){});
+}
+window.addEventListener("focus", syncRoster);
+setInterval(syncRoster, 300000);
 
 /* 명단 원본(이름·전화·코드)이 이 브라우저의 localStorage 한 곳에만 있다.
    저장소에는 해시만 올라가므로, 이것이 지워지면 되살릴 길이 없다 —
@@ -1598,23 +1703,65 @@ function dirtySet(v){
     else localStorage.removeItem("ep_roster_dirty");
   } catch(e){}
 }
-/* 내가 지운 학생. 저장할 때 '남이 넣은 사람'과 '내가 지운 사람'을 가르는 데 쓴다 */
-function delGet(){
-  try { return JSON.parse(localStorage.getItem("ep_roster_del") || "{}") || {}; }
-  catch(e){ return {}; }
+/* 이 컴퓨터에서 고치고 아직 올리지 않은 칸 — {"이름|번호": {code:1}}, 새로 넣은 학생은 {add:1}.
+   적은 적이 없으면 null */
+A.mod = {};
+function modGet(){
+  try { return JSON.parse(localStorage.getItem("ep_roster_mod") || "null"); }
+  catch(e){ return null; }
 }
-function delAdd(name, phone){
-  var d = delGet();
-  d[normName(name) + "|" + normPhone(phone)] = 1;
+function modAdd(r, cols){
+  var k = rkey(r), m = A.mod[k] = A.mod[k] || {};
+  cols.forEach(function(c){ m[c] = 1; });
+}
+/* 새로 넣은 학생. 여기서 지웠다가 다시 넣은 학생이면 지금 뽑은 코드가 맞다 */
+function modNew(r){
+  var d = delGet(), k = rkey(r);
+  if(d[k] !== 1){ modAdd(r, ["add"]); return; }
+  delete d[k]; delPut(d);
+  modAdd(r, COLS);
+}
+/* 이름·번호를 고친 학생. 옛 이름·번호를 적어 두지 않으면 저장할 때 같은 학생이 두 줄이 된다 */
+function modMove(was, r){
+  var d = delGet(), now = rkey(r), m = A.mod[was] || {}, again = false;
+  delete A.mod[was];
+  A.mod[now] = m;
+  /* 올리기 전에 두 번 고쳤으면 저장소에 있는 처음 것에서 잇는다 */
+  Object.keys(d).forEach(function(k){ if(d[k] === was){ d[k] = now; again = true; } });
+  if(!again && !m.add) d[was] = now;
+  if(typeof d[now] === "string") delete d[now];
+  delPut(d);
+}
+/* 내가 지운 학생(1)과 이름·번호를 고친 학생(새 이름·번호).
+   저장할 때 '남이 넣은 사람'과 '내가 지운 사람'을 가르는 데 쓴다 */
+A.del = null;
+function delGet(){
+  if(!A.del){
+    try { A.del = JSON.parse(localStorage.getItem("ep_roster_del") || "{}") || {}; }
+    catch(e){ A.del = {}; }
+  }
+  return A.del;
+}
+function delPut(d){
+  A.del = d;
   try { localStorage.setItem("ep_roster_del", JSON.stringify(d)); } catch(e){}
 }
+function delAdd(name, phone){
+  var d = delGet(), now = normName(name) + "|" + normPhone(phone);
+  Object.keys(d).forEach(function(k){ if(d[k] === now) d[k] = 1; });
+  d[now] = 1;
+  delete A.mod[now];
+  delPut(d);
+}
 function delClear(){
+  A.del = {};
   try { localStorage.removeItem("ep_roster_del"); } catch(e){}
 }
 
 function saveRosterLocal(mark){
   try {
     localStorage.setItem("ep_roster", JSON.stringify({rows: A.stu.rows}));
+    localStorage.setItem("ep_roster_mod", JSON.stringify(A.mod));
   } catch(e){}
   if(mark !== false) dirtySet(true);
   rosterBackupWarn();
@@ -1756,6 +1903,7 @@ function renderStudents(){
     b.onclick = function(){
       var i = parseInt(b.dataset.stToggle, 10);
       A.stu.rows[i].st = (A.stu.rows[i].st === "off") ? "on" : "off";
+      modAdd(A.stu.rows[i], ["st"]);
       saveRosterLocal(); renderStudents();
       msg("m4", "warn", "바꿨습니다. 아래 [저장소에 올리기]를 눌러야 학생 화면에 적용됩니다.");
     };
@@ -1799,7 +1947,11 @@ function saveEdit(i){
              || (normPhone(r.phone) !== phone)
              || (r.code !== code);
 
-  r.name = name; r.school = school; r.grade = grade; r.phone = phone; r.code = code;
+  var was = rkey(r), v = {name:name, school:school, grade:grade, phone:phone, code:code};
+  var cols = Object.keys(v).filter(function(c){ return (r[c] || "") !== v[c]; });
+  cols.forEach(function(c){ r[c] = v[c]; });
+  if(rkey(r) !== was) modMove(was, r);
+  if(cols.length) modAdd(r, cols);
   A.stu.rows.sort(function(a, b){ return (a.name || "").localeCompare(b.name || "", "ko"); });
   A.stuEdit = -1;
   saveRosterLocal(); renderStudents();
@@ -1815,6 +1967,7 @@ function reissueCode(i){
   if(!r) return;
   if(!confirm("‘" + r.name + "’ 학생의 코드를 새로 뽑습니다.\n기존 코드는 못 쓰게 되고, 새 코드를 다시 알려주셔야 합니다.\n계속할까요?")) return;
   r.code = uniqueCode();
+  modAdd(r, ["code"]);
   A.stuEdit = -1;
   saveRosterLocal(); renderStudents();
   msg("m4","ok", r.name + " 학생의 새 코드는 <b>" + esc(r.code) + "</b> 입니다. 아래 [저장소에 올리기]를 눌러 주십시오.");
@@ -1910,11 +2063,47 @@ function addStudent(){
     phone: phone, code: uniqueCode(), st: "on"
   };
   A.stu.rows.push(made);
+  modNew(made);
   A.stu.rows.sort(function(a, b){ return (a.name || "").localeCompare(b.name || "", "ko"); });
   saveRosterLocal(); renderStudents();
   ["stName", "stSchool", "stGrade", "stPhone"].forEach(function(id){ $(id).value = ""; });
   $("stName").focus();
   msg("m4", "ok", esc(name) + " 학생 코드는 <b>" + esc(made.code) + "</b> 입니다. 아래 [저장소에 올리기]를 눌러 주십시오.");
+}
+
+/* 올린 코드 목록이 학생 앱에 실제로 나왔는지 본다. 학생 앱이 읽는 그 파일을 그대로 읽는다.
+   전에는 올리기만 하면 "적용됩니다"라고 적어서, 엉뚱한 곳에 저장돼도 알 수 없었다 */
+function watchLive(txt){
+  var id = A.watch = (A.watch || 0) + 1, t0 = Date.now(), body = A.stuBody, note = A.stuNote || "", shown = "";
+  function say(kind, text){
+    if(shown && $("m4").innerHTML !== shown) return;     // 그 사이 다른 안내가 떴으면 덮지 않는다
+    msg("m4", kind, text + note);
+    shown = $("m4").innerHTML;
+  }
+  function look(){
+    if(A.watch !== id) return;
+    fetch(A.dir + "/" + STU_FILE + "?v=" + Date.now(), {cache:"no-store"}).then(function(r){
+      return r.ok ? r.json() : {};
+    }).then(function(d){
+      var has = {}, l = d.list || [];
+      l.forEach(function(x){ has[x.h] = x.st; });
+      return d.on === body.on && l.length === body.list.length
+        && body.list.every(function(x){ return has[x.h] === x.st; });
+    }).catch(function(){ return false; }).then(function(ok){
+      if(A.watch !== id) return;
+      if(ok){ say("ok", "<b>학생 화면에 적용됐습니다.</b> " + txt); return; }
+      if(Date.now() - t0 < 600000){ setTimeout(look, 10000); return; }
+      /* 그 사이 다른 컴퓨터가 또 저장했으면 이 목록은 안 나오는 것이 맞다 */
+      getFile(A.dir + "/" + STU_FILE).then(function(d){
+        if(!d.__missing && b64dec(d.content) === JSON.stringify(body))
+          say("err", "올린 지 10분이 지났는데 <b>학생 화면에 아직 나오지 않습니다.</b> 새로고침한 뒤 한 번 더 올려 주십시오.");
+      }).catch(function(){});
+    });
+  }
+  var site = /\.github\.io$/i.test(location.hostname);
+  say("ok", "학생 명단을 올렸습니다. " + txt
+    + (site ? " 학생 화면에 적용되면 여기에 알려 드립니다(보통 1~3분)." : " 1~3분 뒤 학생 화면에 적용됩니다."));
+  if(site) setTimeout(look, 5000);
 }
 
 /* ---------- 저장소에 올리기 ---------- */
@@ -1977,9 +2166,21 @@ function saveStudents(){
   })).then(function(list){
     /* 해시가 전부 나온 뒤에야 올리기 시작한다 */
     return commitRoster(plan).then(function(){
-      var body = {on: A.stu.on === true, list: list, at: new Date().toISOString().slice(0, 10)};
+      /* 여기까지 오면 명단은 저장소와 같다. 고친 표시를 비우고, 코드 목록이 마저 올라가야 다 올린 것으로 친다 */
+      A.stu.rows = fin; A.mod = {};
+      delClear();
+      saveRosterLocal();
+      renderStudents();
+      A.stuNote = (plan.fresh ? "<br>다른 컴퓨터에서 넣은 학생 " + plan.fresh + "명도 함께 들어왔습니다." : "")
+        + (plan.same && plan.same.length ? "<br>" + sameTxt(plan.same) : "");
       var path = A.dir + "/" + STU_FILE;
       return getFile(path).then(function(d){
+        /* 이 화면에서 켜기·끄기를 누르지 않았으면 저장소에 적힌 그대로 둔다.
+           다른 컴퓨터에서 켠 것을 먼저 열어 둔 화면이 끄던 자리 */
+        if(!A.swTouch && !d.__missing){
+          try { A.stu.on = JSON.parse(b64dec(d.content)).on === true; } catch(e){}
+        }
+        var body = A.stuBody = {on: A.stu.on === true, list: list, at: new Date().toISOString().slice(0, 10)};
         return putFile(path, JSON.stringify(body), d.__missing ? null : d.sha, "학생 명단 갱신");
       }).catch(function(e){
         /* 명단은 올라갔는데 코드 목록이 안 올라간 경우.
@@ -1987,21 +2188,15 @@ function saveStudents(){
         if(!plan.skip){
           msg("m4", "err", "<b>명단은 올라갔지만 코드 목록을 올리지 못했습니다.</b>"
             + "<br>이대로 두면 새 코드를 받은 학생이 못 들어옵니다. 한 번 더 저장해 주십시오."
-            + "<br>" + esc(e.message || ""));
+            + "<br>" + esc(e.message || "") + A.stuNote);
         }
         throw e;
       }).then(function(r){
         A.stuSha = r.content.sha;
-        A.stu.rows = fin;
-        saveRosterLocal(false);
+        A.swTouch = false;
         dirtySet(false);
-        delClear();
         rosterBackupDone();
         renderStudents();
-        if(plan.keep && plan.keep.length){
-          msg("m4", "ok", "저장했습니다. 다른 컴퓨터에서 넣은 학생 "
-            + plan.keep.length + "명도 함께 들어왔습니다.");
-        }
         return list.length;
       });
     });
@@ -2012,7 +2207,7 @@ function saveStudents(){
 function rkey(r){ return normName(r.name) + "|" + normPhone(r.phone); }
 
 /* 올릴 명단을 정한다. 아직 올리지는 않는다.
-   저장소를 한 번 더 읽어, 그 사이 다른 컴퓨터가 넣은 학생을 함께 살린다.
+   저장소를 한 번 더 읽어, 그 사이 다른 컴퓨터가 넣거나 고친 것을 함께 살린다.
    내가 [삭제]를 누른 학생만 빠진다 — 남이 넣은 학생은 저절로 지워지지 않는다 */
 function planRoster(rows){
   if(!rosterOn()) return Promise.resolve({rows: rows, skip: true});
@@ -2022,18 +2217,21 @@ function planRoster(rows){
     return Promise.reject(new Error("공개 저장소에는 올리지 않습니다"));
   }
   return getFileR(ROSTER_FILE).then(function(d){
-    var sha = null, remote = [];
+    var sha = null, remote = [], tomb = {};
     if(!d.__missing){
       sha = d.sha;
-      try { remote = (JSON.parse(b64dec(d.content)) || {}).rows || []; } catch(e){}
+      var p = JSON.parse(b64dec(d.content)) || {};
+      remote = p.rows || [];
+      tomb = p.gone || {};
     }
-    var here = {}, del = delGet();
+    var here = {}, del = delGet(), day = new Date().toISOString().slice(0, 10);
     rows.forEach(function(r){ here[rkey(r)] = true; });
-    var keep = [], gone = [];
-    remote.forEach(function(r){
+    var gone = [];
+    remote = remote.filter(function(r){
       var k = rkey(r);
-      if(here[k]) return;
-      if(del[k]) gone.push(r); else keep.push(r);
+      if(here[k] || !del[k] || here[del[k]]) return true;
+      gone.push(r);
+      return false;
     });
     if(gone.length){
       var who = gone.slice(0, 6).map(function(r){ return r.name; }).join(", ")
@@ -2043,16 +2241,27 @@ function planRoster(rows){
         throw new Error("사용자가 멈췄습니다");
       }
     }
-    return {rows: mergeRows(rows, keep), sha: sha, keep: keep, gone: gone};
+    /* 지우거나 이름·번호를 고친 학생을 적어 둔다. 적어 두지 않으면
+       다른 컴퓨터에 남아 있던 옛 줄이 다음 저장 때 다시 올라온다.
+       이름·번호는 남기지 않고 되돌릴 수 없는 값으로 적는다 */
+    var j = joinRows(rows, remote, tomb);
+    var has = {};
+    j.rows.forEach(function(r){ has[rkey(r)] = 1; });
+    Object.keys(del).forEach(function(k){
+      var h = fallbackHash(k);
+      tomb[h] = has[del[k]] ? fallbackHash(del[k]) : (tomb[h] || day);
+    });
+    Object.keys(has).forEach(function(k){ delete tomb[fallbackHash(k)]; });
+    return {rows: j.rows, sha: sha, fresh: j.fresh, same: j.same, tomb: tomb};
   });
 }
 /* 정해 둔 명단을 실제로 올린다 */
 function commitRoster(plan){
   if(plan.skip) return Promise.resolve();
-  var body = {rows: plan.rows, at: new Date().toISOString(), by: A.owner || ""};
+  var body = {rows: plan.rows, at: new Date().toISOString(), by: A.owner || "", gone: plan.tomb};
   return putFileR(ROSTER_FILE, JSON.stringify(body), plan.sha,
       "명단 갱신 — " + plan.rows.length + "명 (" + (A.owner || "?") + ")")
-    .then(function(r){ if(r && r.content) A.rSha = r.content.sha; });
+    .then(function(r){ if(r && r.content) A.rSha = r.content.sha; rosterHint(body); });
 }
 
 /* ---------- 내려받기 / 불러오기 ---------- */
@@ -2113,7 +2322,7 @@ function importRoster(file){
     rows.forEach(function(r){
       var k = normName(r.name) + "|" + normPhone(r.phone);
       if(exist[k]){ kept++; return; }          // 이미 있으면 코드 유지
-      A.stu.rows.push(r); added++;
+      A.stu.rows.push(r); modNew(r); added++;
     });
     A.stu.rows.sort(function(a, b){ return (a.name || "").localeCompare(b.name || "", "ko"); });
     saveRosterLocal(); renderStudents();
@@ -2168,7 +2377,7 @@ function bumpGrades(){
   var n = 0;
   A.stu.rows.forEach(function(r){
     var g = (r.grade || "").trim();
-    if(GRADE_NEXT[g]){ r.grade = GRADE_NEXT[g]; n++; }
+    if(GRADE_NEXT[g]){ r.grade = GRADE_NEXT[g]; modAdd(r, ["grade"]); n++; }
   });
   saveRosterLocal(); renderStudents();
   msg("m4", "ok", n + "명의 학년을 올렸습니다. 졸업생은 따로 지워 주십시오.");
@@ -2216,6 +2425,12 @@ document.querySelectorAll(".tab2").forEach(function(t){
 });
 
 /* ---- 학생 명단 ---- */
+/* 올리는 1~2초 동안에는 명단을 고치지 못하게 한다. 그때 넣은 학생은 올리기가 끝나면 사라진다 */
+["click", "keydown"].forEach(function(ev){
+  $("paneStu").addEventListener(ev, function(e){
+    if(A.stuBusy && (ev === "click" || e.key === "Enter")){ e.preventDefault(); e.stopPropagation(); }
+  }, true);
+});
 $("swBtn").onclick = function(){
   /* 연결 전에는 A.stu 자체가 없어 아무 반응도 없었다 — 왜 안 되는지 말해 준다 */
   if(!A.stuKnown || !A.stu){
@@ -2228,6 +2443,7 @@ $("swBtn").onclick = function(){
     if(!confirm("코드 확인을 켭니다.\n지금부터 코드가 없는 사람은 모두 앱을 쓸 수 없습니다.\n\n등록된 학생 " + n + "명\n\n계속할까요?")) return;
   }
   A.stu.on = !A.stu.on;
+  A.swTouch = true;
   renderStudents();
   msg("m4","warn","아래 [저장소에 올리기]를 눌러야 학생 화면에 적용됩니다.");
 };

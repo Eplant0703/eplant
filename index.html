@@ -4175,7 +4175,10 @@ var GATE_KEY  = "ep_gate_v1";
 var GRACE_DAYS = 7;          // 명단을 못 읽어도 버티는 기간
 
 function normName(v){ return String(v || "").replace(/\s+/g, ""); }
-function normPhone(v){ return String(v || "").replace(/[^0-9]/g, ""); }
+/* 엑셀은 번호 맨 앞 0 을 지우고(1012345678) 폰 자동완성은 +82 를 붙인다. 둘 다 010 으로 맞춘다 */
+function normPhone(v){
+  return String(v || "").replace(/[^0-9]/g, "").replace(/^(82)?0?(?=1[016789]\d{7,8}$)/, "0");
+}
 function normCode(v){ return String(v || "").replace(/\s+/g, "").toUpperCase(); }
 
 /* 이름+전화번호+코드 → 되돌릴 수 없는 값 */
@@ -4689,7 +4692,7 @@ if(window.ResizeObserver){
 /* 아이폰인가. 아이패드는 데스크톱 사파리처럼 보고하므로 터치 수로 가른다 */
 var IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
              (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-var APP_VER = "v67";
+var APP_VER = "v68";
 
 var PROCTOR = {
   out: 0, split: 0, swipe: 0, paste: 0, auto: 0, marks: [], last: 0, hold: 0, w0: 0,
