@@ -497,6 +497,23 @@ function gh(path, opt){
   });
 }
 
+/* 학생 앱이 읽는 저장소를 고른다. 이 화면의 주소(아이디.github.io/저장소/)가 곧 그 저장소다.
+   예전에는 이름에 eplant 가 든 것 가운데 가장 최근에 바뀐 것을 골랐다. 명단을 저장할 때마다
+   명단 저장소(eplant-roster)가 더 최근이 되어 학생 코드 목록까지 그쪽에 저장됐고,
+   화면에는 등록됐는데 학생은 들어오지 못했다 (2026.12.22 · 12.26) */
+function siteRepo(list){
+  var m = String(location.hostname || "").toLowerCase().match(/^([^.]+)\.github\.io$/);
+  var seg = (location.pathname.split("/")[1] || "").toLowerCase(), want, open;
+  function pick(f, from){ return (from || list).filter(f)[0] || null; }
+  if(m){
+    want = m[1] + "/" + (seg && !/\.html?$/.test(seg) ? decodeURIComponent(seg) : m[1] + ".github.io");
+    return pick(function(r){ return r.full_name.toLowerCase() === want; });
+  }
+  /* 다른 곳에서 열었을 때 — 비공개 저장소는 학생 앱이 읽지 못하므로 빼고 고른다 */
+  open = list.filter(function(r){ return !r.private; });
+  return pick(function(r){ return /^eplant$/i.test(r.name); }, open) || pick(function(r){ return /eplant/i.test(r.name); }, open);
+}
+
 function connect(){
   var t = $("token").value.trim();
   if(!t){ msg("m1","err","열쇠를 붙여넣어 주십시오."); return; }
@@ -509,6 +526,8 @@ function connect(){
     })
     .then(function(list){
       if(!list || !list.length) throw new Error("이 열쇠로 볼 수 있는 저장소가 없습니다. 발급할 때 저장소를 골랐는지 확인해 주십시오.");
+      var site = siteRepo(list);
+      if(!site) throw new Error("이 열쇠로는 학생 앱 저장소(eplant)에 저장할 수 없습니다. 열쇠의 Repository access 에 eplant 를 넣어 주십시오.");
       var sel = $("repo");
       sel.innerHTML = "";
       var rsel = $("rrepo");
@@ -521,6 +540,8 @@ function connect(){
         o.value = r.full_name;
         o.textContent = r.full_name;
         o.dataset.branch = r.default_branch;
+        /* 다른 저장소에 저장하면 학생 앱에 나오지 않는다 */
+        if(r.full_name !== site.full_name) o.disabled = true;
         sel.appendChild(o);
         var o2 = document.createElement("option");
         o2.value = r.full_name;
@@ -532,9 +553,7 @@ function connect(){
         if(!r.private) o2.disabled = true;
         if(rsel.appendChild) rsel.appendChild(o2);
       });
-      var pref = null;
-      list.forEach(function(r){ if(/eplant/i.test(r.name) && !pref) pref = r.full_name; });
-      sel.value = pref || list[0].full_name;
+      sel.value = site.full_name;
       A.repoList = list;
       applyRepo();
       $("repoPick").style.display = "";
@@ -1928,6 +1947,11 @@ function saveStudents(){
     }
   }
 
+  /* 학생 앱이 읽는 곳이 아니면 저장해도 학생이 들어오지 못한다 */
+  if(rosterOn() && A.owner === A.rOwner && A.repo === A.rRepo){
+    msg("m4", "err", "<b>저장하지 않았습니다.</b> 학생 앱 저장소와 명단 저장소가 같습니다. 새로고침한 뒤 다시 저장해 주십시오.");
+    return Promise.reject(new Error("학생 앱 저장소와 명단 저장소가 같습니다"));
+  }
   if(A.rFail){
     msg("m4", "err", "<b>저장하지 않았습니다.</b> 명단 저장소를 읽지 못한 상태입니다."
       + "<br>지금 저장하면 다른 컴퓨터에서 넣은 학생이 지워질 수 있습니다. 새로고침 후 다시 해 주십시오.");
